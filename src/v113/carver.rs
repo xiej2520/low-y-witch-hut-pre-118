@@ -1,8 +1,9 @@
-//! 1.17.1 air carvers (`CaveWorldCarver`, `CanyonWorldCarver`) with aquifers off, as `applyCarvers`
-//! runs them for one chunk. Liquid carvers are left out: they only act below sea level and turn
+//! 1.13+ air carvers (`CaveWorldCarver`, `CanyonWorldCarver`), written from 1.17.1 with aquifers off, as
+//! `applyCarvers` runs them for one chunk. Releases differ in which biome picks each source's carvers. Liquid carvers are left out: they only act below sea level and turn
 //! solid blocks into water, which the motion-blocking heightmap can't tell apart.
 
-use super::{Block, Chunk, biome};
+use super::version::CarverBiome;
+use super::{Block, Chunk, Version, biome};
 use crate::cubiomes::BiomeGen;
 use crate::jrand::JRand;
 use std::f32::consts::PI;
@@ -10,7 +11,11 @@ use std::sync::OnceLock;
 
 fn sin_table() -> &'static [f32] {
     static T: OnceLock<Vec<f32>> = OnceLock::new();
-    T.get_or_init(|| (0..65536).map(|i| (i as f64 * std::f64::consts::PI * 2.0 / 65536.0).sin() as f32).collect())
+    T.get_or_init(|| {
+        (0..65536)
+            .map(|i| (i as f64 * std::f64::consts::PI * 2.0 / 65536.0).sin() as f32)
+            .collect()
+    })
 }
 
 /// `Mth.sin`
@@ -51,6 +56,7 @@ struct Ctx<'a> {
     max_x: i32,
     max_z: i32,
     max_y: i32,
+    version: Version,
 }
 
 enum Skip<'a> {
@@ -102,10 +108,8 @@ impl Ctx<'_> {
         let t = (floor(e + h) + 1).min(MIN_Y + GEN_DEPTH - 8);
         let u = (floor(f - g) - p - 1).max(0);
         let v = (floor(f + g) - p).min(15);
-        if self.chunk.is_some() {
-            if self.has_liquid(q, r, s, t, u, v) {
-                return;
-            }
+        if self.chunk.is_some() && self.has_liquid(q, r, s, t, u, v) {
+            return;
         }
         let (r, v, t) = (r.min(self.max_x - 1), v.min(self.max_z - 1), t.min(self.max_y));
         for w in q..=r {
@@ -156,16 +160,42 @@ fn can_reach(cx: i32, cz: i32, d: f64, e: f64, i: i32, j: i32, f: f32) -> bool {
 }
 
 /// Runs every air carver that can reach `chunk` (sources within 8 chunks), in the game's order.
-pub fn carve(chunk: &mut Chunk, seed: i64, biomes: &BiomeGen) {
+pub fn carve(chunk: &mut Chunk, seed: i64, biomes: &BiomeGen, version: Version) {
     let (cx, cz) = (chunk.x, chunk.z);
-    let mut ctx = Ctx { cx, cz, chunk: Some(chunk), mask: vec![false; 16 * 16 * GEN_DEPTH as usize], max_x: 16, max_z: 16, max_y: 255 };
-    run(&mut ctx, seed, |sx, sz| biome(biomes.biome_at_quart(sx * 4, sz * 4)).ocean);
+    let mut ctx = Ctx {
+        cx,
+        cz,
+        chunk: Some(chunk),
+        mask: vec![false; 16 * 16 * GEN_DEPTH as usize],
+        max_x: 16,
+        max_z: 16,
+        max_y: 255,
+        version,
+    };
+    let ocean = |id: i32| biome(id).ocean;
+    match version.carver_biome() {
+        CarverBiome::SourceQuart => run(&mut ctx, seed, |sx, sz| ocean(biomes.biome_at_quart(sx * 4, sz * 4))),
+        CarverBiome::SourceBlock => run(&mut ctx, seed, |sx, sz| ocean(biomes.biome_at_block(sx * 16, sz * 16))),
+        CarverBiome::TargetQuart => {
+            let o = ocean(biomes.biome_at_quart(cx * 4, cz * 4));
+            run(&mut ctx, seed, |_, _| o)
+        }
+        CarverBiome::TargetBlock => {
+            let o = ocean(biomes.biome_at_block(cx * 16, cz * 16));
+            run(&mut ctx, seed, |_, _| o)
+        }
+        CarverBiome::TargetZoom => {
+            let (qx, qz) = super::zoom::cell(crate::cubiomes::voronoi_sha(seed), cx * 16, cz * 16);
+            let o = ocean(biomes.biome_at_quart(qx, qz));
+            run(&mut ctx, seed, |_, _| o)
+        }
+    }
 }
 
 /// Lower bound on the heightmap of local columns x < size_x, z < size_z after carving, without terrain.
 /// Every source is treated as land (the larger cave chance, same RNG) and nothing blocks carving, so the
 /// real carved set is a subset. A column can only end below 63 through cells carved down from y 62.
-pub fn column_floor_bound(seed: i64, chunk_x: i32, chunk_z: i32, size_x: i32, size_z: i32) -> Vec<i32> {
+pub fn column_floor_bound(seed: i64, version: Version, chunk_x: i32, chunk_z: i32, size_x: i32, size_z: i32) -> Vec<i32> {
     let mut ctx = Ctx {
         cx: chunk_x,
         cz: chunk_z,
@@ -174,6 +204,7 @@ pub fn column_floor_bound(seed: i64, chunk_x: i32, chunk_z: i32, size_x: i32, si
         max_x: size_x,
         max_z: size_z,
         max_y: 62,
+        version,
     };
     run(&mut ctx, seed, |_, _| false);
     let mut out = Vec::with_capacity((size_x * size_z) as usize);
@@ -231,9 +262,9 @@ fn cave(ctx: &mut Ctx, r: &mut JRand, sx: i32, sz: i32) {
     let j = r.next_int_bound(b2);
     for _ in 0..j {
         let d = (sx * 16 + r.next_int_bound(16)) as f64;
-        // BiasedToBottomHeight(0, 127, 8)
-        let kk = r.next_int_bound(127 - 0 - 8 + 1);
-        let e = (r.next_int_bound(kk + 8) + 0) as f64;
+        // BiasedToBottomHeight(0, 127, 8): min 0, so the game's `- min` and `+ min` drop out.
+        let kk = r.next_int_bound(127 - 8 + 1);
+        let e = r.next_int_bound(kk + 8) as f64;
         let f = (sz * 16 + r.next_int_bound(16)) as f64;
         let (g, h, l) = (1.0f32 as f64, 1.0f32 as f64, -0.7f32 as f64);
         let skip = Skip::Cave { floor: l };
@@ -335,7 +366,21 @@ fn canyon(ctx: &mut Ctx, r: &mut JRand, sx: i32, sz: i32) {
         let hh = span - gg;
         0.0f32 + r.next_float() * hh + r.next_float() * gg
     };
-    let l = (i as f32 * (r.next_float() * (1.0f32 - 0.75f32) + 0.75f32)) as i32;
+    // Length: 1.17 UniformFloat(0.75, 1) of the range; before, `n - nextInt(n / 4)`.
+    let l = if ctx.version == Version::V1_17 {
+        (i as f32 * (r.next_float() * (1.0f32 - 0.75f32) + 0.75f32)) as i32
+    } else {
+        i - r.next_int_bound(i / 4)
+    };
+    // Radius jitter: 1.17 `Mth.randomBetween` in float; before, `nextFloat() * 0.25 + 0.75` in double.
+    let v17 = ctx.version == Version::V1_17;
+    let jitter = |r: &mut JRand| -> f64 {
+        if v17 {
+            (r.next_float() * (1.0f32 - 0.75f32) + 0.75f32) as f64
+        } else {
+            r.next_float() as f64 * 0.25 + 0.75
+        }
+    };
     let seed = r.next_long();
 
     // doCarve
@@ -355,11 +400,11 @@ fn canyon(ctx: &mut Ctx, r: &mut JRand, sx: i32, sz: i32) {
     for p in 0..l {
         let mut q = 1.5 + (sin(p as f32 * PI / l as f32) * thickness) as f64;
         let mut rv = q * h;
-        q *= (r.next_float() * (1.0f32 - 0.75f32) + 0.75f32) as f64;
+        q *= jitter(&mut r);
         // updateVerticalRadius(rv, l, p)
         let hf = 1.0f32 - (0.5f32 - p as f32 / l as f32).abs() * 2.0f32;
         let iv = 1.0f32 + 0.0f32 * hf;
-        rv = iv as f64 * rv * (r.next_float() * (1.0f32 - 0.75f32) + 0.75f32) as f64;
+        rv = iv as f64 * rv * jitter(&mut r);
         let s = cos(pitch);
         let t = sin(pitch);
         dd += (cos(yaw) * s) as f64;

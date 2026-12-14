@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Check `hutfinder --mc 1.17.1` against a real 1.17.1 server.
+"""Check `hutfinder --mc <version>` (1.14+) against a real server of that version.
 
 Force-loads each hut's chunk (which generates it fully, neighbours included), saves, then reads the
 swamp hut start from the region files and compares size and HPos. Also compares the chunk's
 MOTION_BLOCKING_NO_LEAVES heightmap with the model's carved terrain (features like trees make some
 columns differ; carving bugs show up as large, clustered differences).
 
-usage: validate117.py <server-1.17.1.jar> <workdir> <seed> <hutfinder csv> [--reuse]
-       (needs java 17 on PATH: nix develop)
+usage: validate113.py --mc <version> <server jar> <workdir> <seed> <hutfinder csv> [--reuse]
+       (runs $JAVA17 from `nix develop`, else java on PATH; `/forceload` needs 1.14+)
 """
 import csv, os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def run_server(jar, wd, commands, wait_for=None):
-    p = subprocess.Popen(['java', '-Xmx4G', '-jar', jar, 'nogui'], cwd=wd, stdin=subprocess.PIPE,
+    p = subprocess.Popen([os.environ.get('JAVA17', 'java'), '-Xmx4G', '-jar', jar, 'nogui'], cwd=wd, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for line in p.stdout:
         if 'Done (' in line:
@@ -64,7 +64,11 @@ def heightmap(longs):
 
 
 def main():
-    jar, wd, seed, csvpath = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+    argv = sys.argv[1:]
+    i = argv.index('--mc')
+    version = argv[i + 1]
+    del argv[i:i + 2]
+    jar, wd, seed, csvpath = os.path.abspath(argv[0]), argv[1], argv[2], argv[3]
     huts = list(csv.DictReader(open(csvpath)))
     if not ('--reuse' in sys.argv and os.path.exists(os.path.join(wd, 'world'))):
         shutil.rmtree(wd, ignore_errors=True)
@@ -75,7 +79,7 @@ def main():
         cmds = [f"forceload add {h['x']} {h['z']}" for h in huts]
         run_server(jar, wd, cmds)
     world = os.path.join(wd, 'world')
-    model = os.path.join(HERE, '..', 'target', 'release', 'terrain-dump-117')
+    model = os.path.join(HERE, '..', 'target', 'release', 'terrain-dump-113')
     bad = 0
     for h in huts:
         x, z = int(h['x']), int(h['z'])
@@ -98,7 +102,7 @@ def main():
         bad += not ok
         # heightmap vs model (carved), for context
         real = heightmap(lvl['Heightmaps']['MOTION_BLOCKING_NO_LEAVES'])
-        out = subprocess.run([model, 'carved', seed, str(x), str(z), '16', '16'], capture_output=True, text=True).stdout.split('\n')
+        out = subprocess.run([model, version, 'carved', seed, str(x), str(z), '16', '16'], capture_output=True, text=True).stdout.split('\n')
         diffs = 0
         for line in out:
             if not line:

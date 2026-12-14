@@ -75,6 +75,8 @@ pub struct ImprovedNoise {
     pub xo: f64,
     pub yo: f64,
     pub zo: f64,
+    /// Added before flooring in the y quantisation: `1.0E-7F` since 1.17, none before.
+    y_epsilon: f64,
 }
 
 impl ImprovedNoise {
@@ -90,7 +92,13 @@ impl ImprovedNoise {
             let j = r.next_int_bound(256 - i as i32) as usize;
             p.swap(i, i + j);
         }
-        ImprovedNoise { p, xo, yo, zo }
+        ImprovedNoise {
+            p,
+            xo,
+            yo,
+            zo,
+            y_epsilon: 1.0e-7f32 as f64,
+        }
     }
 
     #[inline]
@@ -110,7 +118,7 @@ impl ImprovedNoise {
         let q = k - n as f64;
         let s = if g != 0.0 {
             let r = if h >= 0.0 && h < p { h } else { p };
-            floor(r / g + 1.0e-7f32 as f64) as f64 * g
+            floor(r / g + self.y_epsilon) as f64 * g
         } else {
             0.0
         };
@@ -166,6 +174,45 @@ impl PerlinNoise {
         }
     }
 
+    /// 1.15 `getValue`: the same octaves summed from the highest frequency, each scaled by `k`, which starts
+    /// at `1 / (2^n - 1)` and doubles.
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_value_115(&self, d: f64, e: f64, f: f64, g: f64, h: f64, fixed_y: bool) -> f64 {
+        let mut sum = 0.0;
+        let mut j = 1.0;
+        let mut k = 1.0 / (2f64.powi(self.levels.len() as i32) - 1.0);
+        for noise in self.levels.iter().rev() {
+            let y = if fixed_y { -noise.yo } else { wrap(e * j) };
+            sum += noise.noise(wrap(d * j), y, wrap(f * j), g * j, h * j) * k;
+            j /= 2.0;
+            k *= 2.0;
+        }
+        sum
+    }
+
+    /// 1.14 and earlier `getValue`: summed from the highest frequency, each octave divided by its input
+    /// scale (no normalisation).
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_value_114(&self, d: f64, e: f64, f: f64, g: f64, h: f64, fixed_y: bool) -> f64 {
+        let mut sum = 0.0;
+        let mut j = 1.0;
+        for noise in self.levels.iter().rev() {
+            let y = if fixed_y { -noise.yo } else { wrap(e * j) };
+            sum += noise.noise(wrap(d * j), y, wrap(f * j), g * j, h * j) / j;
+            j /= 2.0;
+        }
+        sum
+    }
+
+    /// Drops 1.17's `1.0E-7F` from the y quantisation: before 1.17, `floor(min(h, p) / g) * g`, which is the
+    /// same for the h >= 0 the terrain passes.
+    pub fn without_y_epsilon(mut self) -> Self {
+        for l in &mut self.levels {
+            l.y_epsilon = 0.0;
+        }
+        self
+    }
+
     /// `getOctaveNoise(i)`: octave i counted from the highest frequency.
     pub fn octave(&self, i: usize) -> &ImprovedNoise {
         &self.levels[self.levels.len() - 1 - i]
@@ -193,11 +240,17 @@ pub struct BlendedNoise {
 }
 
 impl BlendedNoise {
-    pub fn new(r: &mut JRand) -> Self {
-        let min_limit = PerlinNoise::new(r, -15);
-        let max_limit = PerlinNoise::new(r, -15);
-        let main = PerlinNoise::new(r, -7);
-        BlendedNoise { min_limit, max_limit, main }
+    /// `legacy`: before 1.17 (no y epsilon, see `PerlinNoise::without_y_epsilon`).
+    pub fn new(r: &mut JRand, legacy: bool) -> Self {
+        let fix = |n: PerlinNoise| if legacy { n.without_y_epsilon() } else { n };
+        let min_limit = fix(PerlinNoise::new(r, -15));
+        let max_limit = fix(PerlinNoise::new(r, -15));
+        let main = fix(PerlinNoise::new(r, -7));
+        BlendedNoise {
+            min_limit,
+            max_limit,
+            main,
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -309,7 +362,10 @@ impl PerlinSimplexNoise {
     pub fn new(r: &mut JRand, first_octave: i32) -> Self {
         let k = (-first_octave + 1) as usize;
         let levels = (0..k).map(|_| SimplexNoise::new(r)).collect();
-        PerlinSimplexNoise { levels, highest_freq_value: 1.0 / (2f64.powi(k as i32) - 1.0) }
+        PerlinSimplexNoise {
+            levels,
+            highest_freq_value: 1.0 / (2f64.powi(k as i32) - 1.0),
+        }
     }
 
     pub fn get_value(&self, d: f64, e: f64, offset: bool) -> f64 {
@@ -327,5 +383,29 @@ impl PerlinSimplexNoise {
     /// `getSurfaceNoiseValue`.
     pub fn surface_value(&self, d: f64, e: f64) -> f64 {
         self.get_value(d, e, true) * 0.55
+    }
+
+    /// 1.13 surface noise at block (x, z): `PerlinNoiseGenerator.getRegion(chunk x, chunk z, 16, 16, 0.0625,
+    /// 0.0625, 1.0)`, which adds each octave's `addNoise` term `value * (0.55 / l)` at input scale `0.0625 * l`.
+    pub fn region_value_113(&self, x: f64, z: f64) -> f64 {
+        let mut sum = 0.0;
+        let mut l = 1.0;
+        for n in &self.levels {
+            let scale = 0.0625 * 1.0 * l;
+            sum += n.get_value_2d(x * scale + n.xo, z * scale + n.yo) * (0.55 / l);
+            l *= 0.5;
+        }
+        sum
+    }
+
+    /// 1.14 and earlier `getValue`: each octave divided by its input scale (no normalisation).
+    pub fn get_value_114(&self, d: f64, e: f64, offset: bool) -> f64 {
+        let mut f = 0.0;
+        let mut g = 1.0;
+        for n in &self.levels {
+            f += n.get_value_2d(d * g + if offset { n.xo } else { 0.0 }, e * g + if offset { n.yo } else { 0.0 }) / g;
+            g /= 2.0;
+        }
+        f
     }
 }

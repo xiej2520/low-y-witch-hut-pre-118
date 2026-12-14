@@ -7,12 +7,13 @@ unsafe extern "C" {
     fn shim_gen_free(g: *mut c_void);
     fn shim_biome_at(g: *const c_void, scale: i32, x: i32, z: i32) -> i32;
     fn shim_biome_at_y(g: *const c_void, scale: i32, x: i32, y: i32, z: i32) -> i32;
-    fn shim_mc_1_17() -> i32;
+    fn shim_mc(minor: i32) -> i32;
     fn shim_viable(ty: i32, g: *mut c_void, x: i32, z: i32) -> i32;
     fn shim_gen_biomes(g: *const c_void, scale: i32, x: i32, z: i32, sx: i32, sz: i32, out: *mut i32) -> i32;
     fn shim_structure_pos(ty: i32, mc: i32, seed: u64, rx: i32, rz: i32, x: *mut i32, z: *mut i32) -> i32;
     fn shim_mc_1_12() -> i32;
     fn shim_swamp_hut() -> i32;
+    fn shim_voronoi_sha(seed: u64) -> u64;
 }
 
 pub const SWAMPLAND: i32 = 6;
@@ -30,11 +31,8 @@ impl BiomeGen {
         Self::new(unsafe { shim_mc_1_12() }, seed)
     }
 
-    pub fn new_1_17(seed: i64) -> Self {
-        Self::new(unsafe { shim_mc_1_17() }, seed)
-    }
-
-    fn new(mc: i32, seed: i64) -> Self {
+    /// A generator for cubiomes version `mc` (see `mc_version`).
+    pub fn new(mc: i32, seed: i64) -> Self {
         let ptr = unsafe { shim_gen_new(mc, seed as u64) };
         assert!(!ptr.is_null(), "out of memory creating the biome generator");
         BiomeGen { ptr }
@@ -70,6 +68,11 @@ impl BiomeGen {
     }
 }
 
+/// `BiomeManager.obfuscateSeed(seed)`, the hash the 1.15+ 1:1 biome zoom is seeded with.
+pub fn voronoi_sha(seed: i64) -> i64 {
+    unsafe { shim_voronoi_sha(seed as u64) as i64 }
+}
+
 impl Drop for BiomeGen {
     fn drop(&mut self) {
         unsafe { shim_gen_free(self.ptr) }
@@ -81,9 +84,14 @@ pub fn swamp_hut_attempt(seed: i64, rx: i32, rz: i32) -> Option<(i32, i32)> {
     attempt(unsafe { shim_mc_1_12() }, seed, rx, rz)
 }
 
-/// The 1.17 swamp hut attempt chunk in region (rx, rz) (different salt from 1.12).
-pub fn swamp_hut_attempt_1_17(seed: i64, rx: i32, rz: i32) -> Option<(i32, i32)> {
-    attempt(unsafe { shim_mc_1_17() }, seed, rx, rz)
+/// cubiomes' `MCVersion` for the last release of 1.`minor` (13..=17).
+pub fn mc_version(minor: i32) -> i32 {
+    unsafe { shim_mc(minor) }
+}
+
+/// The swamp hut attempt in region (rx, rz) for cubiomes version `mc` (the salt differs from 1.12).
+pub fn swamp_hut_attempt_mc(mc: i32, seed: i64, rx: i32, rz: i32) -> Option<(i32, i32)> {
+    attempt(mc, seed, rx, rz)
 }
 
 fn attempt(mc: i32, seed: i64, rx: i32, rz: i32) -> Option<(i32, i32)> {

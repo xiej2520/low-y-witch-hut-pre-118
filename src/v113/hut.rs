@@ -1,8 +1,9 @@
-//! 1.17.1 swamp huts. Since 1.13 the structure's box is recalculated around the placed hut, so the
+//! 1.13+ swamp huts. Since 1.13 the structure's box is recalculated around the placed hut, so the
 //! witch spawning volume always follows the hut. The hut's y is the truncated mean of the
 //! `MOTION_BLOCKING_NO_LEAVES` heightmap over its footprint, all inside its own chunk; water counts as
 //! ground, so a hut only goes below 63 where carvers cut dry holes under it.
 
+use super::Version;
 use super::carver;
 use super::surface::Surface;
 use super::terrain::Generator;
@@ -12,14 +13,21 @@ use crate::jrand::JRand;
 
 pub struct World {
     pub seed: i64,
+    pub version: Version,
     pub biomes: BiomeGen,
     pub generator: Generator,
     pub surface: Surface,
 }
 
 impl World {
-    pub fn new(seed: i64) -> Self {
-        World { seed, biomes: BiomeGen::new_1_17(seed), generator: Generator::new(seed), surface: Surface::new() }
+    pub fn new(seed: i64, version: Version) -> Self {
+        World {
+            seed,
+            version,
+            biomes: BiomeGen::new(version.cubiomes(), seed),
+            generator: Generator::new(seed, version),
+            surface: Surface::new(seed, version),
+        }
     }
 
     /// The chunk as it is when features start: terrain, surface, air carvers.
@@ -27,7 +35,7 @@ impl World {
         let mut c = self.generator.fill(&self.biomes, chunk_x, chunk_z);
         self.surface.build(&mut c, &self.biomes, &self.generator.surface_noise);
         if carve {
-            carver::carve(&mut c, self.seed, &self.biomes);
+            carver::carve(&mut c, self.seed, &self.biomes, self.version);
         }
         c
     }
@@ -63,13 +71,25 @@ pub fn facing(seed: i64, chunk_x: i32, chunk_z: i32) -> Facing {
 }
 
 pub fn hut_in_region(world: &mut World, rx: i32, rz: i32) -> Option<(i32, i32)> {
-    let (x, z) = cubiomes::swamp_hut_attempt_1_17(world.seed, rx, rz)?;
+    let (x, z) = cubiomes::swamp_hut_attempt_mc(world.version.cubiomes(), world.seed, rx, rz)?;
     // Fast reject first; the exact check below decides.
     if !world.biomes.swamp_hut_viable(x, z) {
         return None;
     }
-    // BiomeSource.getPrimaryBiome: quart (cx*4 + 2, cz*4 + 2). Only plain swamp has huts (not swamp_hills).
-    (world.biomes.biome_at_quart((x >> 4) * 4 + 2, (z >> 4) * 4 + 2) == cubiomes::SWAMPLAND).then_some((x, z))
+    // Only plain swamp has huts (not swamp_hills). The biome checked:
+    let (cx, cz) = (x >> 4, z >> 4);
+    let id = if world.version >= Version::V1_16 {
+        // createStructures: getNoiseBiome((cx << 2) + 2, 0, (cz << 2) + 2)
+        world.biomes.biome_at_quart(cx * 4 + 2, cz * 4 + 2)
+    } else if world.version <= Version::V1_14 {
+        // 1.13/1.14: biomeSource.getBiome(chunk min + 9, 0, chunk min + 9), the 2D 1:1 voronoi
+        world.biomes.biome_at_block(cx * 16 + 9, cz * 16 + 9)
+    } else {
+        // 1.15: biomeManager.getBiome(chunk min + 9, 0, chunk min + 9), through the 1:1 zoom
+        let (qx, qz) = super::zoom::cell(world.surface.sha(), cx * 16 + 9, cz * 16 + 9);
+        world.biomes.biome_at_quart(qx, qz)
+    };
+    (id == cubiomes::SWAMPLAND).then_some((x, z))
 }
 
 pub fn footprint(seed: i64, x: i32, z: i32) -> (Facing, i32, i32) {
@@ -83,9 +103,9 @@ pub fn footprint(seed: i64, x: i32, z: i32) -> (Facing, i32, i32) {
 
 /// A lower bound on the hut's y from carver geometry alone (no terrain, no biomes). Cheap enough to run
 /// on every swamp hut, so whole-world scans only build terrain where a low hut is possible.
-pub fn y_lower_bound(seed: i64, x: i32, z: i32) -> i32 {
+pub fn y_lower_bound(seed: i64, version: Version, x: i32, z: i32) -> i32 {
     let (_, sx, sz) = footprint(seed, x, z);
-    let cols = carver::column_floor_bound(seed, x >> 4, z >> 4, sx, sz);
+    let cols = carver::column_floor_bound(seed, version, x >> 4, z >> 4, sx, sz);
     cols.iter().sum::<i32>() / (sx * sz)
 }
 
@@ -111,5 +131,14 @@ pub fn measure(world: &World, x: i32, z: i32) -> Hut {
     let (y_uncarved, _) = mean(&uncarved);
     let carved = world.chunk(cx, cz, true);
     let (y, min_column) = mean(&carved);
-    Hut { x, z, facing, size_x, size_z, y, y_uncarved, min_column }
+    Hut {
+        x,
+        z,
+        facing,
+        size_x,
+        size_z,
+        y,
+        y_uncarved,
+        min_column,
+    }
 }

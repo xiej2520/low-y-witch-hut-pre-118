@@ -1,10 +1,15 @@
-//! Minecraft Java 1.17.1 (default overworld): terrain, surface, cave/canyon carvers and swamp huts.
+//! Minecraft Java 1.13–1.17 (default overworld): terrain, surface, cave/canyon carvers and swamp huts.
+//! Written from 1.17.1; each release's differences are branches on `Version`.
 
 pub mod carver;
 pub mod hut;
 pub mod noise;
 pub mod surface;
 pub mod terrain;
+pub mod version;
+pub mod zoom;
+
+pub use version::Version;
 
 mod biome_table;
 
@@ -21,11 +26,13 @@ pub enum Block {
     Fixed,
     Water,
     Lava,
+    /// Not air but not motion-blocking either, and never carved: 1.13's surface lily pads.
+    Plant,
 }
 
 impl Block {
     pub fn motion_blocking(self) -> bool {
-        self != Block::Air
+        !matches!(self, Block::Air | Block::Plant)
     }
 }
 
@@ -92,6 +99,9 @@ impl Chunk {
 
     /// `MOTION_BLOCKING(_NO_LEAVES)` heightmap value: one above the top non-air block.
     pub fn motion_blocking_height(&self, x: usize, z: usize) -> i32 {
-        (0..HEIGHT as i32).rev().find(|&y| self.get(x, y, z).motion_blocking()).map_or(0, |y| y + 1)
+        (0..HEIGHT as i32)
+            .rev()
+            .find(|&y| self.get(x, y, z).motion_blocking())
+            .map_or(0, |y| y + 1)
     }
 }

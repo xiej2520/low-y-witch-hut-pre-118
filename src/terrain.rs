@@ -243,6 +243,12 @@ impl Terrain {
 
     /// The 5x33x5 density grid of a chunk (`generateHeightmap`), indexed `(x*5 + z)*33 + y`.
     pub fn density_grid(&self, biomes: &BiomeGen, chunk_x: i32, chunk_z: i32) -> Vec<f64> {
+        self.density_grid_with(biomes, chunk_x, chunk_z, depth_scale)
+    }
+
+    /// `density_grid` with another release's biome (depth, scale) table: 1.13.2 runs the same code
+    /// (`OverworldChunkGenerator.populateHeightMap`) on its own biomes.
+    pub fn density_grid_with(&self, biomes: &BiomeGen, chunk_x: i32, chunk_z: i32, depth_scale: impl Fn(i32) -> (f32, f32)) -> Vec<f64> {
         let bio = biomes.biomes_scale4(chunk_x * 4 - 2, chunk_z * 4 - 2, 10, 10);
         let (x, y, z) = (chunk_x * 4, 0, chunk_z * 4);
         let depth = self.depth.noise(x, 10, z, 5, 1, 5, DEPTH_SCALE as f64, 1.0, DEPTH_SCALE as f64);
@@ -327,52 +333,56 @@ impl Terrain {
     pub fn chunk_top_solid(&self, biomes: &BiomeGen, chunk_x: i32, chunk_z: i32) -> [i32; 256] {
         let hm = self.density_grid(biomes, chunk_x, chunk_z);
         let mut top = [-1i32; 256];
-        for i in 0..4 {
-            let j = i * 5;
-            let k = (i + 1) * 5;
-            for l in 0..4 {
-                let m = (j + l) * 33;
-                let n = (j + l + 1) * 33;
-                let o = (k + l) * 33;
-                let p = (k + l + 1) * 33;
-                for q in 0..32 {
-                    let mut e = hm[m + q];
-                    let mut f = hm[n + q];
-                    let mut g = hm[o + q];
-                    let mut h = hm[p + q];
-                    let r = (hm[m + q + 1] - e) * 0.125;
-                    let s = (hm[n + q + 1] - f) * 0.125;
-                    let t = (hm[o + q + 1] - g) * 0.125;
-                    let u = (hm[p + q + 1] - h) * 0.125;
-                    for v in 0..8 {
-                        let mut x = e;
-                        let mut y = f;
-                        let z = (g - e) * 0.25;
-                        let aa = (h - f) * 0.25;
-                        for ab in 0..4 {
-                            let ae = (y - x) * 0.25;
-                            let mut ad = x - ae;
-                            for af in 0..4 {
-                                ad += ae;
-                                if ad > 0.0 {
-                                    let by = (q * 8 + v) as i32;
-                                    let col = (i * 4 + ab) * 16 + l * 4 + af;
-                                    if by > top[col] {
-                                        top[col] = by;
-                                    }
-                                }
-                            }
-                            x += z;
-                            y += aa;
+        interpolate(&hm, |x, y, z, density| {
+            if density > 0.0 && y > top[x * 16 + z] {
+                top[x * 16 + z] = y;
+            }
+        });
+        top
+    }
+}
+
+/// `generate`'s trilinear walk over the 5x33x5 grid, in the game's incremental order (the running sums
+/// round differently from direct interpolation). Calls `visit(x, y, z, density)` for every block.
+pub fn interpolate(hm: &[f64], mut visit: impl FnMut(usize, i32, usize, f64)) {
+    for i in 0..4 {
+        let j = i * 5;
+        let k = (i + 1) * 5;
+        for l in 0..4 {
+            let m = (j + l) * 33;
+            let n = (j + l + 1) * 33;
+            let o = (k + l) * 33;
+            let p = (k + l + 1) * 33;
+            for q in 0..32 {
+                let mut e = hm[m + q];
+                let mut f = hm[n + q];
+                let mut g = hm[o + q];
+                let mut h = hm[p + q];
+                let r = (hm[m + q + 1] - e) * 0.125;
+                let s = (hm[n + q + 1] - f) * 0.125;
+                let t = (hm[o + q + 1] - g) * 0.125;
+                let u = (hm[p + q + 1] - h) * 0.125;
+                for v in 0..8 {
+                    let mut x = e;
+                    let mut y = f;
+                    let z = (g - e) * 0.25;
+                    let aa = (h - f) * 0.25;
+                    for ab in 0..4 {
+                        let ae = (y - x) * 0.25;
+                        let mut ad = x - ae;
+                        for af in 0..4 {
+                            ad += ae;
+                            visit(i * 4 + ab, (q * 8 + v) as i32, l * 4 + af, ad);
                         }
-                        e += r;
-                        f += s;
-                        g += t;
-                        h += u;
+                        x += z;
+                        y += aa;
                     }
+                    e += r;
+                    f += s;
+                    g += t;
+                    h += u;
                 }
             }
         }
-        top
     }
 }

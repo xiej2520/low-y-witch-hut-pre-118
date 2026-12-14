@@ -2,7 +2,7 @@
 name = "mc1122-finder"
 version = "0.1.0"
 edition = "2024"
-description = "Minecraft Java 1.12.2 structure finders for one seed: low witch huts (ocean monuments next)"
+description = "Minecraft Java structure finders for one seed: low witch huts for 1.12.2 and 1.13+ (ocean monuments next)"
 license = "MIT"
 
 [[bin]]
@@ -14,8 +14,8 @@ name = "terrain-dump"
 path = "src/bin/terrain-dump.rs"
 
 [[bin]]
-name = "terrain-dump-117"
-path = "src/bin/terrain-dump-117.rs"
+name = "terrain-dump-113"
+path = "src/bin/terrain-dump-113.rs"
 
 [dependencies]
 rayon = "1"

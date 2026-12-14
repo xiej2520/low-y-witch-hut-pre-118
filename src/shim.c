@@ -55,6 +55,20 @@ int shim_viable(int type, void *g, int x, int z)
 }
 
 int shim_mc_1_12(void) { return MC_1_12; }
-int shim_mc_1_17(void) { return MC_1_17_1; }
+// cubiomes' MCVersion for the last release of 1.<minor>.
+int shim_mc(int minor)
+{
+    switch (minor) {
+    case 13: return MC_1_13_2;
+    case 14: return MC_1_14_4;
+    case 15: return MC_1_15_2;
+    case 16: return MC_1_16_5;
+    case 17: return MC_1_17_1;
+    default: return MC_1_12_2;
+    }
+}
 int shim_swamp_hut(void) { return Swamp_Hut; }
 int shim_monument(void) { return Monument; }
+
+// BiomeManager.obfuscateSeed: the seed hash the 1.15+ voronoi zoom uses.
+uint64_t shim_voronoi_sha(uint64_t seed) { return getVoronoiSHA(seed); }

@@ -9,37 +9,74 @@ use crate::jrand::JRand;
 
 pub struct Surface {
     biome_info: PerlinSimplexNoise,
-}
-
-impl Default for Surface {
-    fn default() -> Self {
-        Self::new()
-    }
+    /// `BiomeManager.obfuscateSeed`, for the 1:1 biome zoom.
+    sha: i64,
+    version: super::Version,
 }
 
 impl Surface {
-    pub fn new() -> Self {
+    pub fn new(seed: i64, version: super::Version) -> Self {
         // Biome.BIOME_INFO_NOISE
-        Surface { biome_info: PerlinSimplexNoise::new(&mut JRand::new(2345), 0) }
+        Surface {
+            biome_info: PerlinSimplexNoise::new(&mut JRand::new(2345), 0),
+            sha: crate::cubiomes::voronoi_sha(seed),
+            version,
+        }
+    }
+
+    /// `BiomeManager.obfuscateSeed(seed)`.
+    pub fn sha(&self) -> i64 {
+        self.sha
     }
 
     pub fn build(&self, chunk: &mut Chunk, biomes: &BiomeGen, surface_noise: &PerlinSimplexNoise) {
         let mut r = JRand::new(0);
-        r.set_seed((chunk.x as i64).wrapping_mul(341873128712).wrapping_add((chunk.z as i64).wrapping_mul(132897987541)));
+        r.set_seed(
+            (chunk.x as i64)
+                .wrapping_mul(341873128712)
+                .wrapping_add((chunk.z as i64).wrapping_mul(132897987541)),
+        );
         let (k0, l0) = (chunk.x * 16, chunk.z * 16);
+        // The zoom picks 1:4 cells from (chunk*4 - 1) to (chunk*4 + 4).
+        let (qx0, qz0) = (chunk.x * 4 - 1, chunk.z * 4 - 1);
+        let mut quart = [0i32; 36];
+        for (i, q) in quart.iter_mut().enumerate() {
+            *q = biomes.biome_at_quart(qx0 + (i % 6) as i32, qz0 + (i / 6) as i32);
+        }
         for m in 0..16usize {
             for n in 0..16usize {
                 let (o, p) = (k0 + m as i32, l0 + n as i32);
                 let top = (0..256).rev().find(|&y| chunk.get(m, y, n) != Block::Air).unwrap_or(-1);
                 let q = top + 1;
-                let e = surface_noise.surface_value(o as f64 * 0.0625, p as f64 * 0.0625) * 15.0;
-                let b = biome(biomes.biome_at_block_y(o, q, p));
-                if b.swamp_surface && self.biome_info.get_value(o as f64 * 0.25, p as f64 * 0.25, false) > 0.0 {
+                let (e, b) = if self.version >= super::Version::V1_15 {
+                    // Normalised surface noise times 15; biome through the 1:1 zoom.
+                    let e = surface_noise.surface_value(o as f64 * 0.0625, p as f64 * 0.0625) * 15.0;
+                    let (cx, cz) = super::zoom::cell(self.sha, o, p);
+                    (e, biome(quart[((cz - qz0) * 6 + (cx - qx0)) as usize]))
+                } else {
+                    // 1.13/1.14: raw surface noise sum; the chunk's 2D 1:1 biome array.
+                    let e = if self.version == super::Version::V1_13 {
+                        surface_noise.region_value_113(o as f64, p as f64)
+                    } else {
+                        surface_noise.get_value_114(o as f64 * 0.0625, p as f64 * 0.0625, true) * 0.55
+                    };
+                    (e, biome(biomes.biome_at_block(o, p)))
+                };
+                let info = if b.swamp_surface {
+                    self.biome_info.get_value(o as f64 * 0.25, p as f64 * 0.25, false)
+                } else {
+                    0.0
+                };
+                if b.swamp_surface && info > 0.0 {
                     for y in (0..=q).rev() {
                         let st = chunk.get(m, y, n);
                         if st != Block::Air {
                             if y == 62 && st != Block::Water {
                                 chunk.set(m, y, n, Block::Water);
+                                // 1.13 also put a lily pad on top where the noise is low.
+                                if self.version == super::Version::V1_13 && info < 0.12 {
+                                    chunk.set(m, y + 1, n, Block::Plant);
+                                }
                             }
                             break;
                         }

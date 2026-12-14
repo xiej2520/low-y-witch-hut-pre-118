@@ -1,14 +1,14 @@
-//! Lists the swamp huts of one seed (Java 1.12.2 or 1.17.1), lowest first.
+//! Lists the swamp huts of one seed (Java 1.12.2, or 1.16.5 and 1.17.1), lowest first.
 
 use mc1122_finder::cubiomes::BiomeGen;
 use mc1122_finder::hut;
 use mc1122_finder::terrain::Terrain;
-use mc1122_finder::v117;
+use mc1122_finder::v113;
 use rayon::prelude::*;
 use std::io::Write;
+use std::process::exit;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
-use std::process::exit;
 
 const USAGE: &str = "\
 usage: hutfinder <seed> [options]
@@ -16,13 +16,13 @@ usage: hutfinder <seed> [options]
 Finds swamp huts on a Minecraft Java seed (default world type) and prints them lowest first.
 
   1.12.2: a hut can't go below y 64, and each block above 64 costs one of its 7 witch spawning layers.
-  1.17.1: the spawning box follows the hut. Water counts as ground, so a hut only goes below 63 where
-          caves or canyons cut dry holes under its footprint.
+  1.13+:  the spawning box follows the hut. Water counts as ground, so a hut only goes below 63 where
+          caves or canyons cut dry holes under its footprint (chunks first generated in that version).
 
 options:
-      --mc <version>      1.12.2 (default) or 1.17.1
+      --mc <version>      1.12.2 (default), 1.16.5 or 1.17.1
   -r, --radius <blocks>   search |x|,|z| <= radius around 0,0 (default 20000)
-  -y, --max-y <y>         only show huts at or below this y (default 64 for 1.12.2, 62 for 1.17.1)
+  -y, --max-y <y>         only show huts at or below this y (default 64 for 1.12.2, 62 for 1.13+)
   -a, --all               show every hut
   -n, --limit <count>     print at most this many huts (default 50; 0 = no limit)
       --csv               print CSV instead of a table
@@ -31,7 +31,7 @@ options:
 #[derive(Clone, Copy, PartialEq)]
 enum Version {
     V1_12,
-    V1_17,
+    Modern(v113::Version),
 }
 
 struct Args {
@@ -48,9 +48,9 @@ struct Row {
     x: i32,
     z: i32,
     y: i32,
-    /// 1.12.2: y if the other neighbour chunk populates first. 1.17.1: y on uncarved terrain.
+    /// 1.12.2: y if the other neighbour chunk populates first. 1.13+: y on uncarved terrain.
     y2: i32,
-    /// 1.12.2: spawning layers. 1.17.1: lowest heightmap column under the hut.
+    /// 1.12.2: spawning layers. 1.13+: lowest heightmap column under the hut.
     extra: i32,
     facing: hut::Facing,
     size_x: i32,
@@ -90,9 +90,13 @@ fn parse_args() -> Args {
             "--mc" => {
                 version = match it.next().as_deref() {
                     Some("1.12.2" | "1.12") => Version::V1_12,
-                    Some("1.17.1" | "1.17") => Version::V1_17,
+                    Some(s) if v113::Version::parse(s).is_some_and(|v| v.supported()) => Version::Modern(v113::Version::parse(s).unwrap()),
+                    Some(s) if v113::Version::parse(s).is_some() => {
+                        eprintln!("--mc {s} isn't ported yet; supported: 1.12.2, 1.16.5, 1.17.1");
+                        exit(2)
+                    }
                     _ => {
-                        eprintln!("--mc must be 1.12.2 or 1.17.1\n\n{USAGE}");
+                        eprintln!("--mc must be 1.12.2, 1.16.5 or 1.17.1\n\n{USAGE}");
                         exit(2)
                     }
                 }
@@ -143,30 +147,38 @@ fn find_1_12(args: &Args, max_y: i32) -> Vec<Row> {
     })
 }
 
-fn find_1_17(args: &Args, max_y: i32) -> Vec<Row> {
+fn find_113(args: &Args, max_y: i32, version: v113::Version) -> Vec<Row> {
     let (huts, candidates) = (AtomicU64::new(0), AtomicU64::new(0));
-    let rows = scan_with(args, || v117::hut::World::new(args.seed), |world, rx, rz| {
-        let (x, z) = v117::hut::hut_in_region(world, rx, rz)?;
-        in_range(args, x, z)?;
-        huts.fetch_add(1, Relaxed);
-        // Carver geometry alone rules out almost every hut before any terrain is built.
-        if max_y < 63 && v117::hut::y_lower_bound(args.seed, x, z) > max_y {
-            return None;
-        }
-        candidates.fetch_add(1, Relaxed);
-        let h = v117::hut::measure(world, x, z);
-        (h.y <= max_y).then(|| Row {
-            x: h.x,
-            z: h.z,
-            y: h.y,
-            y2: h.y_uncarved,
-            extra: h.min_column,
-            facing: h.facing,
-            size_x: h.size_x,
-            size_z: h.size_z,
-        })
-    });
-    eprintln!("{} swamp huts, {} could reach y <= {max_y} and got full terrain", huts.into_inner(), candidates.into_inner());
+    let rows = scan_with(
+        args,
+        || v113::hut::World::new(args.seed, version),
+        |world, rx, rz| {
+            let (x, z) = v113::hut::hut_in_region(world, rx, rz)?;
+            in_range(args, x, z)?;
+            huts.fetch_add(1, Relaxed);
+            // Carver geometry alone rules out almost every hut before any terrain is built.
+            if max_y < 63 && v113::hut::y_lower_bound(args.seed, version, x, z) > max_y {
+                return None;
+            }
+            candidates.fetch_add(1, Relaxed);
+            let h = v113::hut::measure(world, x, z);
+            (h.y <= max_y).then(|| Row {
+                x: h.x,
+                z: h.z,
+                y: h.y,
+                y2: h.y_uncarved,
+                extra: h.min_column,
+                facing: h.facing,
+                size_x: h.size_x,
+                size_z: h.size_z,
+            })
+        },
+    );
+    eprintln!(
+        "{} swamp huts, {} could reach y <= {max_y} and got full terrain",
+        huts.into_inner(),
+        candidates.into_inner()
+    );
     rows
 }
 
@@ -194,7 +206,12 @@ fn scan_with<S>(args: &Args, init: impl Fn() -> S + Sync, visit: impl Fn(&mut S,
             let n = done.fetch_add(1, Relaxed) + 1;
             if report && n % (total / 200).max(1) == 0 {
                 let secs = start.elapsed().as_secs_f64();
-                eprint!("\r{:5.1}%  {:.0}s elapsed, ~{:.0}s left   ", 100.0 * n as f64 / total as f64, secs, secs * (total - n) as f64 / n as f64);
+                eprint!(
+                    "\r{:5.1}%  {:.0}s elapsed, ~{:.0}s left   ",
+                    100.0 * n as f64 / total as f64,
+                    secs,
+                    secs * (total - n) as f64 / n as f64
+                );
             }
             found
         })
@@ -209,12 +226,12 @@ fn main() {
     let args = parse_args();
     let (default_max, label) = match args.version {
         Version::V1_12 => (hut::MIN_Y, "1.12.2"),
-        Version::V1_17 => (62, "1.17.1"),
+        Version::Modern(v) => (62, v.name()),
     };
     let max_y = args.max_y.unwrap_or(default_max);
     let mut rows = match args.version {
         Version::V1_12 => find_1_12(&args, max_y),
-        Version::V1_17 => find_1_17(&args, max_y),
+        Version::Modern(v) => find_113(&args, max_y, v),
     };
     rows.sort_by(|a, b| (a.y, a.y2).cmp(&(b.y, b.y2)).then(a.dist().total_cmp(&b.dist())));
     let shown = if args.limit == 0 { rows.len() } else { rows.len().min(args.limit) };
@@ -226,7 +243,7 @@ fn main() {
 
 fn print(args: &Args, label: &str, max_y: i32, rows: &[Row], total: usize) -> std::io::Result<()> {
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    let v17 = args.version == Version::V1_17;
+    let v17 = args.version != Version::V1_12;
     let (y2_name, extra_name) = if v17 { ("y_terrain", "min_col") } else { ("y_alt", "layers") };
     if args.csv {
         writeln!(out, "x,z,y,{y2_name},{extra_name},facing,size_x,size_z,distance")?;
@@ -248,7 +265,11 @@ fn print(args: &Args, label: &str, max_y: i32, rows: &[Row], total: usize) -> st
         return out.flush();
     }
 
-    let cap = if max_y == i32::MAX { "any y".to_string() } else { format!("y <= {max_y}") };
+    let cap = if max_y == i32::MAX {
+        "any y".to_string()
+    } else {
+        format!("y <= {max_y}")
+    };
     writeln!(
         out,
         "{label} seed {}  |x|,|z| <= {}  huts at {cap}: {total} (showing {})",

@@ -1,5 +1,7 @@
-//! 1.17.1 `NoiseBasedChunkGenerator` / `NoiseSampler` with the default overworld settings (no aquifers,
-//! noise caves, ore veins or deepslate; those are all off in 1.17.1 worlds).
+//! Overworld terrain density. 1.16–1.17: `NoiseBasedChunkGenerator` / `NoiseSampler` with the default
+//! overworld settings (no aquifers, noise caves, ore veins or deepslate; those are all off in 1.17.1 worlds).
+//! 1.15 and earlier: `OverworldLevelSource.getDepthAndScale` / `getYOffset` (`legacy_column`), same noises
+//! and interpolation.
 
 use super::noise::{BlendedNoise, PerlinNoise, PerlinSimplexNoise, clamped_lerp, lerp};
 use super::{Block, Chunk, HEIGHT, SEA_LEVEL, biome};
@@ -13,16 +15,19 @@ const XZ_SCALE: f64 = 684.412 * 0.9999999814507745;
 const Y_SCALE: f64 = 684.412 * 0.9999999814507745;
 
 pub struct Generator {
+    version: super::Version,
     blended: BlendedNoise,
     pub surface_noise: PerlinSimplexNoise,
     depth: PerlinNoise,
     weights: [f32; 25],
+    /// 1.13.2 runs the 1.12 density code (`crate::terrain`) on its own biomes.
+    terrain_113: Option<crate::terrain::Terrain>,
 }
 
 impl Generator {
-    pub fn new(seed: i64) -> Self {
+    pub fn new(seed: i64, version: super::Version) -> Self {
         let mut r = JRand::new(seed);
-        let blended = BlendedNoise::new(&mut r);
+        let blended = BlendedNoise::new(&mut r, version != super::Version::V1_17);
         let surface_noise = PerlinSimplexNoise::new(&mut r, -3);
         r.consume_count(2620);
         let depth = PerlinNoise::new(&mut r, -15);
@@ -32,14 +37,25 @@ impl Generator {
                 weights[(i + 2 + (j + 2) * 5) as usize] = 10.0f32 / ((i * i + j * j) as f32 + 0.2f32).sqrt();
             }
         }
-        Generator { blended, surface_noise, depth, weights }
+        Generator {
+            version,
+            terrain_113: (version == super::Version::V1_13).then(|| crate::terrain::Terrain::new(seed)),
+            blended,
+            surface_noise,
+            depth,
+            weights,
+        }
     }
 
     fn random_density(&self, i: i32, j: i32) -> f64 {
         let d = self.depth.get_value((i * 200) as f64, 10.0, (j * 200) as f64, 1.0, 0.0, true);
         let e = if d < 0.0 { -d * 0.3 } else { d };
         let f = e * 24.575625 - 2.0;
-        if f < 0.0 { f * 0.009486607142857142 } else { f.min(1.0) * 0.006640625 }
+        if f < 0.0 {
+            f * 0.009486607142857142
+        } else {
+            f.min(1.0) * 0.006640625
+        }
     }
 
     /// `NoiseSampler.fillNoiseColumn` for cell column (i, j): 33 densities, cell y 0..=32.
@@ -87,8 +103,90 @@ impl Generator {
         out
     }
 
+    /// `OverworldLevelSource.getRdepth` (1.15 and earlier). 1.15 normalises the noise and scales it back by
+    /// 65535; 1.14 uses the raw sum.
+    fn legacy_rdepth(&self, i: i32, j: i32) -> f64 {
+        let (x, z) = ((i * 200) as f64, (j * 200) as f64);
+        let mut d = if self.version == super::Version::V1_15 {
+            self.depth.get_value_115(x, 10.0, z, 1.0, 0.0, true) * 65535.0 / 8000.0
+        } else {
+            self.depth.get_value_114(x, 10.0, z, 1.0, 0.0, true) / 8000.0
+        };
+        if d < 0.0 {
+            d = -d * 0.3;
+        }
+        d = d * 3.0 - 2.0;
+        if d < 0.0 { d / 28.0 } else { d.min(1.0) / 40.0 }
+    }
+
+    /// `NoiseBasedChunkGenerator.fillNoiseColumn` with `OverworldLevelSource`'s depth, scale and y offset
+    /// (1.15 and earlier).
+    fn legacy_column(&self, i: i32, j: i32, quart: &dyn Fn(i32, i32) -> i32) -> [f64; CELLS_Y + 1] {
+        // getDepthAndScale
+        let (mut f, mut g, mut h) = (0f32, 0f32, 0f32);
+        let m = biome(quart(i, j)).depth;
+        for n in -2..=2 {
+            for o in -2..=2 {
+                let b = biome(quart(i + n, j + o));
+                let (p, q) = (b.depth, b.scale);
+                let mut r = self.weights[(n + 2 + (o + 2) * 5) as usize] / (p + 2.0f32);
+                if p > m {
+                    r /= 2.0f32;
+                }
+                f += q * r;
+                g += p * r;
+                h += r;
+            }
+        }
+        f /= h;
+        g /= h;
+        f = f * 0.9f32 + 0.1f32;
+        g = (g * 4.0f32 - 1.0f32) / 8.0f32;
+        let depth = g as f64 + self.legacy_rdepth(i, j);
+        let scale = f as f64;
+        // fillNoiseColumn(ds, i, j, 684.412F, 684.412F, 684.412F / 80, 684.412F / 160, 3, -10)
+        let s = 684.412f32 as f64;
+        let top_start = (CELLS_Y + 1 - 4) as f64;
+        let mut out = [0.0; CELLS_Y + 1];
+        for (p, v) in out.iter_mut().enumerate() {
+            let mut q = self
+                .blended
+                .sample_and_clamp(i, p as i32, j, s, s, 8.555149841308594, 4.277574920654297);
+            // getYOffset
+            let mut y = (p as f64 - (8.5 + depth * 8.5 / 8.0 * 4.0)) * 12.0 * 128.0 / 256.0 / scale;
+            if y < 0.0 {
+                y *= 4.0;
+            }
+            q -= y;
+            if p as f64 > top_start {
+                q = clamped_lerp(q, -10.0, (p as f64 - top_start) / 3.0);
+            }
+            *v = q;
+        }
+        out
+    }
+
     /// Raw terrain of a chunk: stone, water below sea level, air (`doFill`).
     pub fn fill(&self, biomes: &BiomeGen, chunk_x: i32, chunk_z: i32) -> Chunk {
+        if let Some(t) = &self.terrain_113 {
+            let hm = t.density_grid_with(biomes, chunk_x, chunk_z, |id| {
+                let b = biome(id);
+                (b.depth, b.scale)
+            });
+            let mut chunk = Chunk {
+                x: chunk_x,
+                z: chunk_z,
+                blocks: vec![Block::Air; 16 * 16 * HEIGHT],
+            };
+            crate::terrain::interpolate(&hm, |x, y, z, density| {
+                if density > 0.0 {
+                    chunk.set(x, y, z, Block::Rep);
+                } else if y < SEA_LEVEL {
+                    chunk.set(x, y, z, Block::Water);
+                }
+            });
+            return chunk;
+        }
         // Quart biomes for cells chunk*4-2 ..= chunk*4+6.
         let (qx0, qz0) = (chunk_x * 4 - 2, chunk_z * 4 - 2);
         let mut qb = [0i32; 81];
@@ -101,10 +199,19 @@ impl Generator {
         let mut cols = vec![[0.0; CELLS_Y + 1]; 25];
         for cx in 0..5 {
             for cz in 0..5 {
-                cols[cx * 5 + cz] = self.column(chunk_x * 4 + cx as i32, chunk_z * 4 + cz as i32, &quart);
+                let (i, j) = (chunk_x * 4 + cx as i32, chunk_z * 4 + cz as i32);
+                cols[cx * 5 + cz] = if self.version <= super::Version::V1_15 {
+                    self.legacy_column(i, j, &quart)
+                } else {
+                    self.column(i, j, &quart)
+                };
             }
         }
-        let mut chunk = Chunk { x: chunk_x, z: chunk_z, blocks: vec![Block::Air; 16 * 16 * HEIGHT] };
+        let mut chunk = Chunk {
+            x: chunk_x,
+            z: chunk_z,
+            blocks: vec![Block::Air; 16 * 16 * HEIGHT],
+        };
         for m in 0..4 {
             for o in 0..4 {
                 let s0z0 = &cols[m * 5 + o];
