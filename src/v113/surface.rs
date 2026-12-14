@@ -39,10 +39,9 @@ impl Surface {
         let (k0, l0) = (chunk.x * 16, chunk.z * 16);
         // The zoom picks 1:4 cells from (chunk*4 - 1) to (chunk*4 + 4).
         let (qx0, qz0) = (chunk.x * 4 - 1, chunk.z * 4 - 1);
-        let mut quart = [0i32; 36];
-        for (i, q) in quart.iter_mut().enumerate() {
-            *q = biomes.biome_at_quart(qx0 + (i % 6) as i32, qz0 + (i / 6) as i32);
-        }
+        let quart = biomes.biomes_at(4, qx0, qz0, 6, 6);
+        // 1.13/1.14: the chunk's 1:1 biomes, in one call.
+        let blocks = (self.version < super::Version::V1_15).then(|| biomes.biomes_at(1, k0, l0, 16, 16));
         for m in 0..16usize {
             for n in 0..16usize {
                 let (o, p) = (k0 + m as i32, l0 + n as i32);
@@ -60,7 +59,7 @@ impl Surface {
                     } else {
                         surface_noise.get_value_114(o as f64 * 0.0625, p as f64 * 0.0625, true) * 0.55
                     };
-                    (e, biome(biomes.biome_at_block(o, p)))
+                    (e, biome(blocks.as_ref().unwrap()[n * 16 + m]))
                 };
                 let info = if b.swamp_surface {
                     self.biome_info.get_value(o as f64 * 0.25, p as f64 * 0.25, false)

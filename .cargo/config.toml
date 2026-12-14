@@ -1,0 +1,4 @@
+# Local tool: build for this machine's CPU (AVX-512 on the 7950X3D). Rust never fuses multiply-adds on its
+# own, so results stay bit-exact; build.rs turns fusing off for the C code too.
+[build]
+rustflags = ["-C", "target-cpu=native"]

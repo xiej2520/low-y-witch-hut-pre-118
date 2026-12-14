@@ -189,12 +189,7 @@ impl Generator {
         }
         // Quart biomes for cells chunk*4-2 ..= chunk*4+6.
         let (qx0, qz0) = (chunk_x * 4 - 2, chunk_z * 4 - 2);
-        let mut qb = [0i32; 81];
-        for dz in 0..9 {
-            for dx in 0..9 {
-                qb[dz * 9 + dx] = biomes.biome_at_quart(qx0 + dx as i32, qz0 + dz as i32);
-            }
-        }
+        let qb = biomes.biomes_at(4, qx0, qz0, 9, 9);
         let quart = |x: i32, z: i32| qb[((z - qz0) * 9 + (x - qx0)) as usize];
         let mut cols = vec![[0.0; CELLS_Y + 1]; 25];
         for cx in 0..5 {

@@ -2,5 +2,6 @@
 /validate-work
 /result
 /scratch
+/out
 logs/
 __pycache__/

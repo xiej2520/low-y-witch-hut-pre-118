@@ -92,7 +92,7 @@ def main():
         open(os.path.join(wd, 'server.properties'), 'w').write(
             f'level-seed={seed}\nonline-mode=false\nspawn-protection=0\nmax-tick-time=-1\nsync-chunk-writes=false\n'
             f'server-port={free_port()}\n')
-        if version == '1.13.2':
+        if version.startswith('1.13'):
             run_server(jar, wd, [], wait=2, java='java')
             for h in huts:
                 run_server(jar, wd, [f"setworldspawn {int(h['x']) + 4} 64 {int(h['z']) + 4}"], wait=2, java='java')

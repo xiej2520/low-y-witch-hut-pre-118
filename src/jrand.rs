@@ -15,6 +15,15 @@ impl JRand {
         }
     }
 
+    /// The raw 48-bit state, and a generator resuming from one.
+    pub fn state(&self) -> u64 {
+        self.seed as u64
+    }
+
+    pub fn from_state(state: u64) -> Self {
+        JRand { seed: state as i64 }
+    }
+
     pub fn set_seed(&mut self, seed: i64) {
         self.seed = (seed ^ MULT) & MASK;
     }

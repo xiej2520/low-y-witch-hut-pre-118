@@ -10,6 +10,10 @@ name = "hutfinder"
 path = "src/bin/hutfinder.rs"
 
 [[bin]]
+name = "hutworld"
+path = "src/bin/hutworld.rs"
+
+[[bin]]
 name = "hutsearch"
 path = "src/bin/hutsearch.rs"
 

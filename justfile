@@ -14,3 +14,9 @@ hdiff version seed stage cx cz w d *flags: build
 # Check hutfinder against a real server: just validate 1.17.1 12345 huts.csv
 validate version seed csv *flags: build
     python3 tools/validate113.py --mc {{version}} validate-work/server-{{version}}.jar validate-work/v{{version}}-{{seed}} {{seed}} {{csv}} {{flags}}
+
+# Lowest huts of one seed over the whole world (about 20 min per version, 26 min for `all`, on 16 CPUs; resumable).
+# `all` (or a comma list) scans several versions in one pass, sharing most of the work:
+# just world 1.16.5 -2215179550708638457 [-y 40] [-r 30000000];  just world all <seed>
+world version seed *flags: build
+    mkdir -p out/world && nice -n 19 ./target/release/hutworld {{seed}} --mc {{version}} --out out/world/{{seed}}-{{version}}.csv {{flags}}
