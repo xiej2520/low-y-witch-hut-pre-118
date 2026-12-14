@@ -1,0 +1,39 @@
+{
+  description = "Minecraft Java 1.12.2 structure finders (low witch huts; ocean monuments next)";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = { self, nixpkgs }:
+    let
+      supportedSystems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
+      forEachSupportedSystem = f: nixpkgs.lib.genAttrs supportedSystems (system: f nixpkgs.legacyPackages.${system});
+
+      finder = pkgs: pkgs.rustPlatform.buildRustPackage {
+        pname = "mc1122-finder";
+        version = "0.1.0";
+        src = pkgs.lib.cleanSourceWith {
+          src = ./.;
+          filter = path: type: !(pkgs.lib.hasInfix "/validate-work" path) && !(pkgs.lib.hasInfix "/target" path);
+        };
+        cargoLock.lockFile = ./Cargo.lock;
+        doCheck = false;
+        meta.mainProgram = "hutfinder";
+      };
+    in {
+      packages = forEachSupportedSystem (pkgs: { default = finder pkgs; });
+
+      apps = forEachSupportedSystem (pkgs: {
+        default = {
+          type = "app";
+          program = "${self.packages.${pkgs.system}.default}/bin/hutfinder";
+        };
+      });
+
+      devShells = forEachSupportedSystem (pkgs: {
+        default = pkgs.mkShell {
+          # jdk8 + python3 are for tools/validate.py and tools/java-harness (a real 1.12.2 server needs Java 8).
+          packages = with pkgs; [ cargo rustc rustfmt clippy jdk8_headless python3 ];
+        };
+      });
+    };
+}

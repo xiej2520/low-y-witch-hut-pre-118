@@ -1,0 +1,6 @@
+/target
+/validate-work
+/result
+/scratch
+logs/
+__pycache__/
