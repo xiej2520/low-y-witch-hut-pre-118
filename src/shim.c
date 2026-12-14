@@ -72,3 +72,6 @@ int shim_monument(void) { return Monument; }
 
 // BiomeManager.obfuscateSeed: the seed hash the 1.15+ voronoi zoom uses.
 uint64_t shim_voronoi_sha(uint64_t seed) { return getVoronoiSHA(seed); }
+
+// Re-seeds an existing generator (much cheaper than a new one per seed).
+void shim_apply_seed(void *g, uint64_t seed) { applySeed((Generator *)g, DIM_OVERWORLD, seed); }

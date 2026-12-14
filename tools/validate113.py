@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Check `hutfinder --mc <version>` (1.14+) against a real server of that version.
+"""Check `hutfinder --mc <version>` (1.13.2+) against a real server of that version.
 
 Force-loads each hut's chunk (which generates it fully, neighbours included), saves, then reads the
 swamp hut start from the region files and compares size and HPos. Also compares the chunk's
 MOTION_BLOCKING_NO_LEAVES heightmap with the model's carved terrain (features like trees make some
 columns differ; carving bugs show up as large, clustered differences).
 
+1.13.2 has no /forceload: each hut gets the world spawn and a restart, so the spawn area generates
+around it (as tools/validate.py does for 1.12.2).
+
 usage: validate113.py --mc <version> <server jar> <workdir> <seed> <hutfinder csv> [--reuse]
-       (runs $JAVA17 from `nix develop`, else java on PATH; `/forceload` needs 1.14+)
+       (runs $JAVA17 from `nix develop`, or java 8 on PATH for 1.13.2)
 """
-import csv, os, shutil, subprocess, sys, time
+import csv, os, shutil, socket, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from columns import nbt  # noqa: E402
 import struct, zlib  # noqa: E402
@@ -17,8 +20,8 @@ import struct, zlib  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def run_server(jar, wd, commands, wait_for=None):
-    p = subprocess.Popen([os.environ.get('JAVA17', 'java'), '-Xmx4G', '-jar', jar, 'nogui'], cwd=wd, stdin=subprocess.PIPE,
+def run_server(jar, wd, commands, wait=None, java=None):
+    p = subprocess.Popen([java or os.environ.get('JAVA17', 'java'), '-Xmx4G', '-jar', jar, 'nogui'], cwd=wd, stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for line in p.stdout:
         if 'Done (' in line:
@@ -27,7 +30,7 @@ def run_server(jar, wd, commands, wait_for=None):
         p.stdin.write(c + '\n')
         p.stdin.flush()
     # forceload generates asynchronously; give far-away chunks time to reach full status.
-    time.sleep(20 + 4 * len(commands))
+    time.sleep(20 + 4 * len(commands) if wait is None else wait)
     p.stdin.write('save-all flush\n')
     p.stdin.flush()
     for line in p.stdout:
@@ -36,6 +39,13 @@ def run_server(jar, wd, commands, wait_for=None):
     p.stdin.write('stop\n')
     p.stdin.flush()
     p.wait()
+
+
+def free_port():
+    # Several validations may run at once; each server needs its own port.
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
 
 
 def read_chunk(world, cx, cz):
@@ -52,9 +62,14 @@ def read_chunk(world, cx, cz):
         return nbt(zlib.decompress(f.read(ln - 1)))['Level']
 
 
-def heightmap(longs):
-    # 1.16+: 9 bits per value, 7 values per long, no spanning.
+def heightmap(longs, spanning):
+    """9 bits per value. 1.16+: 7 values per long, no spanning; before: one bit string across the longs."""
     out = []
+    if spanning:
+        bits = 0
+        for i, v in enumerate(longs):
+            bits |= (v & ((1 << 64) - 1)) << (64 * i)
+        return [(bits >> (9 * i)) & 511 for i in range(256)]
     for v in longs:
         v &= (1 << 64) - 1
         for i in range(7):
@@ -75,16 +90,23 @@ def main():
         os.makedirs(wd)
         open(os.path.join(wd, 'eula.txt'), 'w').write('eula=true\n')
         open(os.path.join(wd, 'server.properties'), 'w').write(
-            f'level-seed={seed}\nonline-mode=false\nspawn-protection=0\nmax-tick-time=-1\nsync-chunk-writes=false\n')
-        cmds = [f"forceload add {h['x']} {h['z']}" for h in huts]
-        run_server(jar, wd, cmds)
+            f'level-seed={seed}\nonline-mode=false\nspawn-protection=0\nmax-tick-time=-1\nsync-chunk-writes=false\n'
+            f'server-port={free_port()}\n')
+        if version == '1.13.2':
+            run_server(jar, wd, [], wait=2, java='java')
+            for h in huts:
+                run_server(jar, wd, [f"setworldspawn {int(h['x']) + 4} 64 {int(h['z']) + 4}"], wait=2, java='java')
+            run_server(jar, wd, [], wait=5, java='java')  # the last hut's spawn area generates on this start
+        else:
+            cmds = [f"forceload add {h['x']} {h['z']}" for h in huts]
+            run_server(jar, wd, cmds)
     world = os.path.join(wd, 'world')
     model = os.path.join(HERE, '..', 'target', 'release', 'terrain-dump-113')
     bad = 0
     for h in huts:
         x, z = int(h['x']), int(h['z'])
         lvl = read_chunk(world, x >> 4, z >> 4)
-        if lvl is None or lvl.get('Status') != 'full':
+        if lvl is None or lvl.get('Status') not in ('full', 'postprocessed'):
             print(f"MISSING hut {x},{z}: chunk not fully generated ({None if lvl is None else lvl.get('Status')})")
             bad += 1
             continue
@@ -101,7 +123,7 @@ def main():
         ok = got == want
         bad += not ok
         # heightmap vs model (carved), for context
-        real = heightmap(lvl['Heightmaps']['MOTION_BLOCKING_NO_LEAVES'])
+        real = heightmap(lvl['Heightmaps']['MOTION_BLOCKING_NO_LEAVES'], version < '1.16')
         out = subprocess.run([model, version, 'carved', seed, str(x), str(z), '16', '16'], capture_output=True, text=True).stdout.split('\n')
         diffs = 0
         for line in out:

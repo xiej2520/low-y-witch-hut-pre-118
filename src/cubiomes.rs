@@ -14,6 +14,7 @@ unsafe extern "C" {
     fn shim_mc_1_12() -> i32;
     fn shim_swamp_hut() -> i32;
     fn shim_voronoi_sha(seed: u64) -> u64;
+    fn shim_apply_seed(g: *mut c_void, seed: u64);
 }
 
 pub const SWAMPLAND: i32 = 6;
@@ -36,6 +37,11 @@ impl BiomeGen {
         let ptr = unsafe { shim_gen_new(mc, seed as u64) };
         assert!(!ptr.is_null(), "out of memory creating the biome generator");
         BiomeGen { ptr }
+    }
+
+    /// Switches this generator to another seed (same version).
+    pub fn set_seed(&mut self, seed: i64) {
+        unsafe { shim_apply_seed(self.ptr, seed as u64) }
     }
 
     /// Biome at block coordinates including y (1.15+ zooms biomes in 3D).

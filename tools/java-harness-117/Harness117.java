@@ -1,7 +1,7 @@
 // Oracle for the 1.17.1 port: calls the real game classes (Mojang names).
 // usage: Harness117 biomes
 //        Harness117 columns <seed> <x0> <z0> <w> <d>   -> per column: x z topNonAirY isWater
-//        Harness117 chunks <seed> <noise|surface|carved>  (reads `cx cz` lines on stdin)
+//        Harness117 chunks <seed> <noise|surface|carved|liquid>  (reads `cx cz` lines on stdin)
 //          -> per chunk `cx cz ` + 65536 classes (A air, X solid, W water, L lava), index (y*16+z)*16+x,
 //             after the real fillFromNoise / buildSurfaceAndBedrock / applyCarvers(AIR); no structures
 //             (no beardifier), no features. Same format as terrain-dump-117 chunks.
@@ -109,7 +109,8 @@ public class Harness117 {
             gen.createBiomes(biomes, c);
             gen.fillFromNoise(Runnable::run, noStructures, c).join();
             if (!stage.equals("noise")) gen.buildSurfaceAndBedrock(region, c);
-            if (stage.equals("carved")) gen.applyCarvers(seed, biomeManager, c, GenerationStep.Carving.AIR);
+            if (stage.equals("carved") || stage.equals("liquid")) gen.applyCarvers(seed, biomeManager, c, GenerationStep.Carving.AIR);
+            if (stage.equals("liquid")) gen.applyCarvers(seed, biomeManager, c, GenerationStep.Carving.LIQUID);
             if (stage.equals("quart")) {
                 for (int qz = cz * 4 - 2; qz < cz * 4 + 6; qz++)
                     for (int qx = cx * 4 - 2; qx < cx * 4 + 6; qx++)
