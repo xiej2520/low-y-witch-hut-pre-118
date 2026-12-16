@@ -20,3 +20,8 @@ validate version seed csv *flags: build
 # just world 1.16.5 -2215179550708638457 [-y 40] [-r 30000000];  just world all <seed>
 world version seed *flags: build
     mkdir -p out/world && nice -n 19 ./target/release/hutworld {{seed}} --mc {{version}} --out out/world/{{seed}}-{{version}}.csv {{flags}}
+
+# How common are low huts per world: random structure seeds, then the odds table from all runs so far.
+# About 2.3 billion hut attempts (0.17 worlds of cave layouts) per hour on 16 threads: just stats 1.16.5 1000000
+stats version count *flags: build
+    just/stats.sh {{version}} {{count}} {{flags}}

@@ -85,8 +85,9 @@ fn parse_args() -> Args {
     a
 }
 
-/// Stage A: attempts of one structure seed whose carver-only bound reaches the target.
-fn stage_a(args: &Args, s48: i64) -> Vec<(i32, i32, i32)> {
+/// Stage A: attempts of one structure seed whose carver-only bound reaches the target. Counts every attempt
+/// tried in `tried` (for per-world rates: a world has about 13.7 billion).
+fn stage_a(args: &Args, s48: i64, tried: &AtomicU64) -> Vec<(i32, i32, i32)> {
     let mc = args.version.cubiomes();
     let (rmin, rmax) = ((-args.radius).div_euclid(512), args.radius.div_euclid(512));
     let mut out = Vec::new();
@@ -98,6 +99,7 @@ fn stage_a(args: &Args, s48: i64) -> Vec<(i32, i32, i32)> {
             if x.abs() > args.radius || z.abs() > args.radius {
                 continue;
             }
+            tried.fetch_add(1, Relaxed);
             let bound = hut::y_lower_bound(s48, args.version, x, z);
             if bound <= args.target {
                 out.push((x, z, bound));
@@ -133,9 +135,9 @@ fn stage_b(args: &Args, s48: i64, x: i32, z: i32, bound: i32, report: &(dyn Fn(S
                 }
                 swamps += 1;
                 let world = World::new(seed, version);
-                let h = hut::measure(&world, x, z);
-                if h.y <= args.target {
-                    report(format!("{seed},{x},{z},{},{bound},{}", h.y, h.facing.name()));
+                let (y, facing) = hut::hut_y(&world, x, z);
+                if y <= args.target {
+                    report(format!("{seed},{x},{z},{y},{bound},{}", facing.name()));
                 }
             }
             swamps
@@ -155,7 +157,7 @@ fn main() {
     if !args.bound_only {
         report("seed,x,z,y,bound,facing".into());
     }
-    let (attempts, swamps) = (AtomicU64::new(0), AtomicU64::new(0));
+    let (attempts, swamps, tried) = (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0));
     let s48s: Vec<i64> = (args.start..args.start + args.count).map(|s| s & ((1 << 48) - 1)).collect();
     // Stage A for all structure seeds in parallel, then stage B per kept attempt (itself parallel).
     let kept: Vec<(i64, i32, i32, i32)> = if let Some(path) = &args.attempts {
@@ -170,13 +172,31 @@ fn main() {
             })
             .collect()
     } else {
+        let (done, last) = (AtomicU64::new(0), Mutex::new(Instant::now()));
         s48s.par_iter()
-            .flat_map_iter(|&s| stage_a(&args, s).into_iter().map(move |(x, z, b)| (s, x, z, b)))
+            .flat_map_iter(|&s| {
+                let kept = stage_a(&args, s, &tried);
+                let n = done.fetch_add(1, Relaxed) + 1;
+                if let Ok(mut t) = last.try_lock()
+                    && t.elapsed().as_secs() >= 10
+                {
+                    *t = Instant::now();
+                    let secs = start.elapsed().as_secs_f64();
+                    eprintln!(
+                        "stage A: {:.1}% of structure seeds, {} hut attempts, ~{:.0}s left",
+                        100.0 * n as f64 / args.count as f64,
+                        tried.load(Relaxed),
+                        secs * (args.count as u64 - n) as f64 / n as f64
+                    );
+                }
+                kept.into_iter().map(move |(x, z, b)| (s, x, z, b))
+            })
             .collect()
     };
     eprintln!(
-        "stage A: {} structure seeds, {} attempts with bound <= {} ({:.1}s)",
+        "stage A: {} structure seeds, {} hut attempts, {} with bound <= {} ({:.1}s)",
         args.count,
+        tried.load(Relaxed),
         kept.len(),
         args.target,
         start.elapsed().as_secs_f64()
@@ -187,18 +207,17 @@ fn main() {
         }
         return;
     }
+    let mut last = Instant::now();
     for (i, &(s, x, z, b)) in kept.iter().enumerate() {
         attempts.fetch_add(1, Relaxed);
         swamps.fetch_add(stage_b(&args, s, x, z, b, &report), Relaxed);
-        eprint!(
-            "\rstage B: {}/{} attempts, {:.0}s   ",
-            i + 1,
-            kept.len(),
-            start.elapsed().as_secs_f64()
-        );
+        if last.elapsed().as_secs() >= 10 {
+            last = Instant::now();
+            eprintln!("stage B: {}/{} attempts, {:.0}s", i + 1, kept.len(), start.elapsed().as_secs_f64());
+        }
     }
     eprintln!(
-        "\nstage B: {} attempts, {} world seeds with the hut in swamp, {:.1}s total",
+        "stage B: {} attempts, {} world seeds with the hut in swamp, {:.1}s total",
         attempts.into_inner(),
         swamps.into_inner(),
         start.elapsed().as_secs_f64()
