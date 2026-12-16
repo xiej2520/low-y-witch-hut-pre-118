@@ -1,8 +1,8 @@
 //! Prints the modelled top stone y of each column around a block position (validation helper).
 //! usage: terrain-dump <seed> <x> <z> [w] [d]
 
-use mc1122_finder::cubiomes::BiomeGen;
-use mc1122_finder::terrain::Terrain;
+use low_y_pre118::cubiomes::BiomeGen;
+use low_y_pre118::terrain::Terrain;
 
 fn main() {
     let a: Vec<i64> = std::env::args().skip(1).map(|s| s.parse().expect("numbers only")).collect();

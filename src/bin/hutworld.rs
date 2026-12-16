@@ -16,9 +16,9 @@
 //! Finds go to the CSV file as they turn up (`version,x,z,y,bound,facing`); finished tiles (their first
 //! region column) are logged to `<file>.done`, and a rerun with the same file skips them.
 
-use mc1122_finder::cubiomes::{self, CachedStack};
-use mc1122_finder::v113::Version;
-use mc1122_finder::v113::hut::{self, World};
+use low_y_pre118::cubiomes::{self, CachedStack};
+use low_y_pre118::v113::Version;
+use low_y_pre118::v113::hut::{self, World};
 use rayon::prelude::*;
 use std::collections::HashSet;
 use std::fs::OpenOptions;

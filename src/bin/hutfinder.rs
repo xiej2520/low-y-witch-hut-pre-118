@@ -1,9 +1,9 @@
-//! Lists the swamp huts of one seed (Java 1.12.2, or 1.16.5 and 1.17.1), lowest first.
+//! Lists the swamp huts of one seed (Java 1.12.2, or 1.13.2 to 1.17.1), lowest first.
 
-use mc1122_finder::cubiomes::BiomeGen;
-use mc1122_finder::hut;
-use mc1122_finder::terrain::Terrain;
-use mc1122_finder::v113;
+use low_y_pre118::cubiomes::BiomeGen;
+use low_y_pre118::hut;
+use low_y_pre118::terrain::Terrain;
+use low_y_pre118::v113;
 use rayon::prelude::*;
 use std::io::Write;
 use std::process::exit;
@@ -20,7 +20,7 @@ Finds swamp huts on a Minecraft Java seed (default world type) and prints them l
           caves or canyons cut dry holes under its footprint (chunks first generated in that version).
 
 options:
-      --mc <version>      1.12.2 (default), 1.16.5 or 1.17.1
+      --mc <version>      1.12.2 (default), 1.13.2, 1.14.4, 1.15.2, 1.16.5 or 1.17.1
   -r, --radius <blocks>   search |x|,|z| <= radius around 0,0 (default 20000)
   -y, --max-y <y>         only show huts at or below this y (default 64 for 1.12.2, 62 for 1.13+)
   -a, --all               show every hut
@@ -92,7 +92,7 @@ fn parse_args() -> Args {
                     Some("1.12.2" | "1.12") => Version::V1_12,
                     Some(s) if v113::Version::parse(s).is_some_and(|v| v.supported()) => Version::Modern(v113::Version::parse(s).unwrap()),
                     Some(s) if v113::Version::parse(s).is_some() => {
-                        eprintln!("--mc {s} isn't ported yet; supported: 1.12.2, 1.16.5, 1.17.1");
+                        eprintln!("--mc {s} isn't ported yet; supported: 1.12.2, 1.13.2 to 1.17.1");
                         exit(2)
                     }
                     _ => {

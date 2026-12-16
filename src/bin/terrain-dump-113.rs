@@ -7,8 +7,8 @@
 //!          A air, R/S/F solid, W water, L lava, indexed `(y * 16 + z) * 16 + x`. `colbiomes` prints
 //!          `x z biome swampnoise>0` per column and `quart` the 1:4 biomes around the chunk, for debugging.
 
-use mc1122_finder::v113::hut::World;
-use mc1122_finder::v113::{Block, Chunk, Version};
+use low_y_pre118::v113::hut::World;
+use low_y_pre118::v113::{Block, Chunk, Version};
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 
@@ -56,12 +56,12 @@ fn chunks(seed: i64, version: Version, stage: &str) {
             continue;
         }
         if stage == "colbiomes" {
-            let info = mc1122_finder::v113::noise::PerlinSimplexNoise::new(&mut mc1122_finder::jrand::JRand::new(2345), 0);
-            let sha = mc1122_finder::cubiomes::voronoi_sha(seed);
+            let info = low_y_pre118::v113::noise::PerlinSimplexNoise::new(&mut low_y_pre118::jrand::JRand::new(2345), 0);
+            let sha = low_y_pre118::cubiomes::voronoi_sha(seed);
             for z in 0..16 {
                 for x in 0..16 {
                     let (bx, bz) = (v[0] * 16 + x, v[1] * 16 + z);
-                    let (qx, qz) = mc1122_finder::v113::zoom::cell(sha, bx, bz);
+                    let (qx, qz) = low_y_pre118::v113::zoom::cell(sha, bx, bz);
                     let id = world.biomes.biome_at_quart(qx, qz);
                     let e = info.get_value(bx as f64 * 0.25, bz as f64 * 0.25, false) > 0.0;
                     writeln!(out, "{bx} {bz} {id} {}", e as i32).expect("stdout");

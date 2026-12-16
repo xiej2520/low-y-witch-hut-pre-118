@@ -1,5 +1,5 @@
 {
-  description = "Minecraft Java 1.12.2 structure finders (low witch huts; ocean monuments next)";
+  description = "low-y-witch-hut-pre-118: low witch hut finders for Minecraft Java 1.12.2 and 1.13.2 to 1.17.1";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -9,7 +9,7 @@
       forEachSupportedSystem = f: nixpkgs.lib.genAttrs supportedSystems (system: f nixpkgs.legacyPackages.${system});
 
       finder = pkgs: pkgs.rustPlatform.buildRustPackage {
-        pname = "mc1122-finder";
+        pname = "low-y-pre118";
         version = "0.1.0";
         src = pkgs.lib.cleanSourceWith {
           src = ./.;

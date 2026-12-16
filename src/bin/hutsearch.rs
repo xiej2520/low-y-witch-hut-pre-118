@@ -8,9 +8,9 @@
 //!      then the exact hut y on real terrain.
 //! Every find still needs a check on a real server (tools/validate113.py).
 
-use mc1122_finder::cubiomes::{self, BiomeGen};
-use mc1122_finder::v113::Version;
-use mc1122_finder::v113::hut::{self, World};
+use low_y_pre118::cubiomes::{self, BiomeGen};
+use low_y_pre118::v113::Version;
+use low_y_pre118::v113::hut::{self, World};
 use rayon::prelude::*;
 use std::io::Write;
 use std::process::exit;
