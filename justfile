@@ -22,6 +22,15 @@ world version seed *flags: build
     mkdir -p out/world && nice -n 19 ./target/release/hutworld {{seed}} --mc {{version}} --out out/world/{{seed}}-{{version}}.csv {{flags}}
 
 # How common are low huts per world: random structure seeds, then the odds table from all runs so far.
-# About 2.3 billion hut attempts (0.17 worlds of cave layouts) per hour on 16 threads: just stats 1.16.5 1000000
-stats version count *flags: build
-    just/stats.sh {{version}} {{count}} {{flags}}
+# CPU: about 2.3 billion hut attempts (0.17 worlds of cave layouts) an hour on 16 threads; --gpu (after
+# just gpu-build) about 5x that with an RX 7800 XT. just stats 1.16.5 1000000;  just stats --gpu 1.16.5 5000000
+stats *args: build
+    just/stats.sh {{args}}
+
+# Build the GPU stage A prefilter (tools/gpu/stagea.hip) into target/gpu/ (ROCm via nix develop .#gpu).
+gpu-build:
+    nix develop .#gpu -c just/gpu-build.sh
+
+# Check the GPU bound is never above the exact one, on every attempt of random structure seeds.
+gpu-check version="1.16.5" seeds="3000": build
+    just/gpu-check.sh {{version}} {{seeds}}

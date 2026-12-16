@@ -30,7 +30,8 @@ options:
       --start <n>         first structure seed (low 48 bits; default 0)
       --count <n>         structure seeds to try (default 100)
       --bound-only        stage A only: print attempts whose lower bound reaches the target
-      --attempts <csv>    stage B only, on attempts printed by --bound-only (seed,x,z,,bound,)
+      --attempts <csv>    stage B only, on attempts listed as seed,x,z (as --bound-only or tools/gpu/stagea
+                          print them); their bounds are recomputed and those above the target dropped
   -h, --help              show this help
 
 Output: CSV `seed,x,z,y,bound,facing`, one line per hut found, as it is found.";
@@ -165,12 +166,29 @@ fn main() {
             eprintln!("can't read {path}: {e}");
             exit(2)
         });
-        text.lines()
+        let listed: Vec<(i64, i32, i32)> = text
+            .lines()
             .filter_map(|l| {
                 let f: Vec<&str> = l.split(',').collect();
-                Some((f[0].parse().ok()?, f[1].parse().ok()?, f[2].parse().ok()?, f.get(4)?.parse().ok()?))
+                Some((f[0].parse().ok()?, f[1].parse().ok()?, f.get(2)?.parse().ok()?))
             })
-            .collect()
+            .collect();
+        // The listed bounds may be looser (tools/gpu/stagea): recompute them exactly.
+        let kept: Vec<_> = listed
+            .par_iter()
+            .filter_map(|&(s, x, z)| {
+                let b = hut::y_lower_bound(s, args.version, x, z);
+                (b <= args.target).then_some((s, x, z, b))
+            })
+            .collect();
+        eprintln!(
+            "stage A recheck: {} of {} listed attempts have bound <= {} ({:.1}s)",
+            kept.len(),
+            listed.len(),
+            args.target,
+            start.elapsed().as_secs_f64()
+        );
+        kept
     } else {
         let (done, last) = (AtomicU64::new(0), Mutex::new(Instant::now()));
         s48s.par_iter()
@@ -193,14 +211,16 @@ fn main() {
             })
             .collect()
     };
-    eprintln!(
-        "stage A: {} structure seeds, {} hut attempts, {} with bound <= {} ({:.1}s)",
-        args.count,
-        tried.load(Relaxed),
-        kept.len(),
-        args.target,
-        start.elapsed().as_secs_f64()
-    );
+    if args.attempts.is_none() {
+        eprintln!(
+            "stage A: {} structure seeds, {} hut attempts, {} with bound <= {} ({:.1}s)",
+            args.count,
+            tried.load(Relaxed),
+            kept.len(),
+            args.target,
+            start.elapsed().as_secs_f64()
+        );
+    }
     if args.bound_only {
         for (s, x, z, b) in &kept {
             report(format!("{s},{x},{z},,{b},"));

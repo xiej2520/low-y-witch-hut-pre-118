@@ -33,7 +33,7 @@ answers (what the game does), checked against real servers, not estimates. 1.18+
 | `tools/gpu` | HIP version of the bound; unused (the GPU drives the user's display: don't run GPU compute without asking) |
 | `vendor/cubiomes` | xpple/cubiomes copy (see THIRD-PARTY-NOTICES.md) |
 | `validate-work/` | gitignored server jars (`server-<v>.jar`), `mojmap-<v>.jar`, harness builds, test worlds |
-| `out/` | gitignored output of the just recipes: `world/` (just world) |
+| `out/` | gitignored output of the just recipes: `world/` (just world), `stats/` (just stats), `gpu-check/` |
 | `scratch/` | gitignored notes (`TODO.md`) and logs |
 
 ## Build and check

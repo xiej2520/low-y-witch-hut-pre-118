@@ -42,6 +42,13 @@
           JAVA17 = "${pkgs.jdk17_headless}/bin/java";
           JAVAC17 = "${pkgs.jdk17_headless}/bin/javac";
         };
+        # `nix develop .#gpu`: also ROCm, for tools/gpu (just gpu-build).
+        gpu = pkgs.mkShell {
+          inputsFrom = [ self.devShells.${pkgs.stdenv.hostPlatform.system}.default ];
+          packages = with pkgs; [ rocmPackages.clr patchelf ];
+          HIP_DEVICE_LIB_PATH = "${pkgs.rocmPackages.rocm-device-libs}/amdgcn/bitcode";
+          GLIBC = "${pkgs.glibc}";
+        };
       });
     };
 }
