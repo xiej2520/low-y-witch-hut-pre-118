@@ -17,7 +17,7 @@
         };
         cargoLock.lockFile = ./Cargo.lock;
         doCheck = false;
-        meta.mainProgram = "hutfinder";
+        meta.mainProgram = "hutworld";
       };
     in {
       packages = forEachSupportedSystem (pkgs: { default = finder pkgs; });
@@ -25,7 +25,7 @@
       apps = forEachSupportedSystem (pkgs: {
         default = {
           type = "app";
-          program = "${self.packages.${pkgs.system}.default}/bin/hutfinder";
+          program = "${self.packages.${pkgs.system}.default}/bin/hutworld";
         };
       });
 

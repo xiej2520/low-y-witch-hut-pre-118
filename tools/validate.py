@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check hutfinder against a real 1.12.2 server.
+"""Check hut1122 against a real 1.12.2 server.
 
 For each hut, sets the world spawn on it and restarts the server so the spawn area generates
 around it (chunks load x-major, so chunk (cx-1, cz-1) populates the hut first, the same case as
-hutfinder's `y`). Then reads data/Temple.dat and compares position, size and HPos.
+hut1122's `y`). Then reads data/Temple.dat and compares position, size and HPos.
 
 usage: validate.py <server.jar> <workdir> <seed> [radius]   (needs java 8 on PATH; run `nix develop`)
 """
@@ -63,7 +63,7 @@ def run_server(jar, wd, commands):
 def main():
     jar, wd, seed = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3]
     radius = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != '--reuse' else '3000'
-    out = subprocess.run([os.path.join(HERE, '..', 'target', 'release', 'hutfinder'), seed, '-r', radius, '-a', '--csv'],
+    out = subprocess.run([os.path.join(HERE, '..', 'target', 'release', 'hut1122'), seed, '-r', radius, '-a', '--csv'],
                          check=True, capture_output=True, text=True).stdout
     huts = list(csv.DictReader(io.StringIO(out)))
     if os.path.exists(os.path.join(wd, 'world', 'data', 'Temple.dat')) and '--reuse' in sys.argv:
@@ -101,7 +101,7 @@ def compare(huts, wd, radius):
     predicted = {(int(h['x']), int(h['z'])) for h in huts}
     r = int(radius)
     extra = [k for k in real if k not in predicted and abs(k[0]) <= r and abs(k[1]) <= r]
-    print(f"{len(huts) - bad}/{len(huts)} match; huts in Temple.dat that hutfinder missed: {extra}")
+    print(f"{len(huts) - bad}/{len(huts)} match; huts in Temple.dat that hut1122 missed: {extra}")
     sys.exit(1 if bad or extra else 0)
 
 

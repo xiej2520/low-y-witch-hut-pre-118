@@ -11,7 +11,7 @@ harness version:
 hdiff version seed stage cx cz w d *flags: build
     python3 tools/harnessdiff.py {{version}} {{seed}} {{stage}} {{cx}} {{cz}} {{w}} {{d}} {{flags}}
 
-# Check hutfinder against a real server: just validate 1.17.1 12345 huts.csv
+# Check hutworld finds against a real server: just validate 1.17.1 12345 hutworld-12345-all.csv
 validate version seed csv *flags: build
     python3 tools/validate113.py --mc {{version}} validate-work/server-{{version}}.jar validate-work/v{{version}}-{{seed}} {{seed}} {{csv}} {{flags}}
 

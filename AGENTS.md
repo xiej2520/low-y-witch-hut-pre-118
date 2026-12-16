@@ -1,23 +1,23 @@
 # AGENTS.md
 
 Low witch hut finders for Minecraft Java before 1.18 (1.12.2, and 1.13.2 to 1.17.1), in Rust. Goal: exact
-answers (what the game does), checked against real servers, not estimates. 1.18+ is `../witch_hut_project`.
+answers (what the game does), checked against real servers, not estimates. 1.18+ is out of scope (see README).
 
 ## Status
 
-- 1.12.2 `hutfinder`: done, validated (21/21 huts against real `Temple.dat`). Ocean monument finder: planned, not started.
+- 1.12.2 `hut1122`: done, validated (21/21 huts against real `Temple.dat`). Ocean monument finder: planned, not started.
 - 1.13.2–1.17.1: model done for all five releases (harness diffs identical, real-server hut checks match).
-  `hutfinder --mc <v>` (one seed, lowest first), `hutworld` (one seed, whole world; `all` releases in about 26 min on
-  16 CPUs), `hutsearch` (many seeds, two stages).
+  `hutworld` (one seed, whole world or `-r` area; all releases in about 26 min on 16 CPUs; the default program),
+  `hutseeds` (many seeds, two stages).
 - Known gap: features placed before the hut are not modelled (see 1.13+ facts).
 
 ## Layout
 
 | path | what |
 |---|---|
-| `src/bin/hutfinder.rs` | CLI: one seed's huts, 1.12.2 or `--mc 1.13.2`..`1.17.1`; table or CSV |
-| `src/bin/hutworld.rs` | one seed, whole world, one or several 1.13+ releases (`--mc all`); resumable CSV; `--bench-bound n` |
-| `src/bin/hutsearch.rs` | many seeds: A. 48-bit carver bound per structure seed, B. 65536 world seeds per kept attempt |
+| `src/bin/hut1122.rs` | 1.12.2 only: one seed's huts in an area, table or CSV (`tools/validate.py` reads its CSV) |
+| `src/bin/hutworld.rs` | one seed, whole world or area, 1.13+ releases (all by default); resumable sorted CSV, summary table; `--bench-bound n` |
+| `src/bin/hutseeds.rs` | many seeds: A. 48-bit carver bound per structure seed, B. 65536 world seeds per kept attempt |
 | `src/hut.rs`, `src/terrain.rs`, `src/biome_table.rs` | 1.12.2: hut facing/footprint/y/layers, `ChunkGeneratorOverworld` density port, biome table |
 | `src/v113/` | 1.13–1.17 model, written from 1.17.1; per-release differences are branches on `Version` (`version.rs`) |
 | `src/v113/terrain.rs`, `noise.rs`, `surface.rs`, `zoom.rs` | terrain fill, game noise, surface builders, 1.15+ biome zoom (ported; cubiomes' scale 1 differs on borders) |
@@ -43,7 +43,7 @@ nix develop                      # cargo rustc rustfmt clippy just jdk8_headless
 just --list                      # build, harness, hdiff, validate, world
 cargo fmt && cargo clippy --release
 cargo test --release             # about 20 s
-nix build                        # packaged hutfinder
+nix build                        # packaged binaries (nix run: hutworld)
 ```
 
 Server jars come from Mojang's version manifest (check the SHA-1); 1.12.2 is `validate-work/server.jar`

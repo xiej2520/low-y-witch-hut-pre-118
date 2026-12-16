@@ -12,9 +12,8 @@
 //!
 //! Every hut at or below the target is found.
 //!
-//! usage: hutworld <seed> --mc <version>[,<version>...|all] [-y target] [-r radius] [--out file] [--threads n]
-//! Finds go to the CSV file as they turn up (`version,x,z,y,bound,facing`); finished tiles (their first
-//! region column) are logged to `<file>.done`, and a rerun with the same file skips them.
+//! Usage: see `USAGE`. Finished tiles (their first region column) are logged to `<file>.done`, and a rerun with
+//! the same file skips them.
 
 use low_y_pre118::cubiomes::{self, CachedStack};
 use low_y_pre118::v113::Version;
@@ -27,6 +26,30 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
+const USAGE: &str = "\
+usage: hutworld <seed> [options]
+
+Finds every swamp hut of a Minecraft Java seed (default world type) at or below a target y, over the
+whole world, for 1.13.2 to 1.17.1. Huts only go low where caves and canyons cut under them, in chunks
+first generated in that release. About 26 minutes for all five releases on 16 CPUs.
+
+options:
+      --mc <versions>     all (default), or one or more of 1.13.2,1.14.4,1.15.2,1.16.5,1.17.1
+  -y <y>                  report huts at or below this y (default 40)
+  -r <blocks>             search |x|,|z| <= radius around 0,0 (default 30000000, the whole world)
+  -n <count>              huts in the summary table at the end (default 20; 0 = all)
+      --out <file>        CSV output (default hutworld-<seed>-<versions>.csv); a rerun with the same
+                          file resumes where it stopped
+      --threads <n>       worker threads (default: all CPUs)
+  -h, --help              show this help
+
+Each hut is added to the CSV file as soon as its part of the world is done, so stopping the run loses
+nothing; rerun the same command to continue. When the run finishes, the file is sorted (lowest
+first) and the lowest huts are printed with /tp commands.
+
+CSV columns: release,x,z,y,facing,size,bound. x,z is the hut's north-west corner and y its base;
+size is the footprint along x by z; bound is the lower bound on y the scan used.";
+
 /// Region columns per task, and regions per cached 1:256 block within it.
 const TILE_X: i32 = 16;
 const BLOCK: i32 = 256;
@@ -34,10 +57,14 @@ const BLOCK: i32 = 256;
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let get = |flag: &str| a.iter().position(|s| s == flag).and_then(|i| a.get(i + 1)).cloned();
-    let Some(seed) = a.first().and_then(|s| s.parse::<i64>().ok()) else {
-        eprintln!("usage: hutworld <seed> --mc <version> [-y target] [-r radius] [--out file] [--threads n]");
-        std::process::exit(2)
-    };
+    if a.is_empty() || a.iter().any(|s| s == "-h" || s == "--help") {
+        println!("{USAGE}");
+        std::process::exit(if a.is_empty() { 2 } else { 0 })
+    }
+    // Text seeds work like the game's world screen: numbers parse as numbers, anything else hashes.
+    let seed = a[0]
+        .parse::<i64>()
+        .unwrap_or_else(|_| a[0].encode_utf16().fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32)) as i64);
     if let Some(n) = get("--bench-bound") {
         // Single-thread timing of the carver bound over the first n attempts from region 1000,1000;
         // prints the checksum so changes can be checked for equal results.
@@ -64,15 +91,16 @@ fn main() {
         return;
     }
     let versions: Vec<Version> = match get("--mc").as_deref() {
-        Some("all") => Version::ALL.to_vec(),
+        None | Some("all") => Version::ALL.to_vec(),
         Some(list) => list
             .split(',')
-            .map(|s| Version::parse(s).unwrap_or_else(|| panic!("unknown version {s}")))
+            .map(|s| {
+                Version::parse(s).unwrap_or_else(|| {
+                    eprintln!("unknown version {s} (1.13.2 to 1.17.1, or all)\n\n{USAGE}");
+                    std::process::exit(2)
+                })
+            })
             .collect(),
-        None => {
-            eprintln!("--mc <version>[,<version>...|all] is required (1.13.2 to 1.17.1)");
-            std::process::exit(2)
-        }
     };
     let names = if versions.len() == Version::ALL.len() {
         "all".to_string()
@@ -95,16 +123,42 @@ fn main() {
         .lines()
         .filter_map(|l| l.parse().ok())
         .collect();
-    let out = Mutex::new(OpenOptions::new().create(true).append(true).open(&out_path).expect("output file"));
+    // Finds of earlier runs into the same file (it is resumed), after the header.
+    let previous = std::fs::read_to_string(&out_path).unwrap_or_default();
+    let mut lines = previous.lines();
+    match lines.next() {
+        None => std::fs::write(&out_path, format!("{HEADER}\n")).expect("output file"),
+        Some(h) if h == HEADER => {}
+        Some(_) => {
+            eprintln!("{out_path} wasn't written by this hutworld (no `{HEADER}` header); give another --out");
+            std::process::exit(2)
+        }
+    }
+    let state = Mutex::new(Progress::default());
+    for f in lines.filter_map(Find::parse) {
+        state.lock().unwrap().add(&f);
+    }
+    let out = Mutex::new(OpenOptions::new().append(true).open(&out_path).expect("output file"));
     let done_log = Mutex::new(OpenOptions::new().create(true).append(true).open(&done_path).expect("done file"));
 
     let (rmin, rmax) = ((-radius).div_euclid(512), radius.div_euclid(512));
+    let all_tiles = (rmin..=rmax).step_by(TILE_X as usize).count();
     let tiles: Vec<i32> = (rmin..=rmax).step_by(TILE_X as usize).filter(|rx| !done.contains(rx)).collect();
     let total = tiles.len() as u64;
-    eprintln!(
-        "{names} seed {seed}, |x|,|z| <= {radius}, huts at y <= {target}: {total} tiles of {TILE_X} region columns to scan ({} done before)",
-        done.len()
-    );
+    let what = if versions.len() == 1 {
+        versions[0].name().to_string()
+    } else {
+        format!("releases {}", names.replace("all", "1.13.2 to 1.17.1"))
+    };
+    eprintln!("seed {seed}, {what}: huts at y <= {target} within {radius} of 0,0\noutput: {out_path}");
+    if !done.is_empty() {
+        let p = state.lock().unwrap();
+        eprintln!(
+            "resuming: {:.1}% was done before, {} huts found so far",
+            100.0 * (all_tiles - tiles.len()) as f64 / all_tiles as f64,
+            p.count
+        );
+    }
     let counts: [AtomicU64; 3] = Default::default(); // attempts, huts (in any release), bounds kept
     let (finished, last) = (AtomicU64::new(0), Mutex::new(Instant::now()));
     let start = Instant::now();
@@ -190,7 +244,14 @@ fn main() {
                     for (world, _) in worlds.iter().zip(&swamp).filter(|(_, sw)| **sw) {
                         let (y, facing) = hut::hut_y(world, x, z);
                         if y <= target {
-                            found.push(format!("{},{x},{z},{y},{bound},{}", world.version.name(), facing.name()));
+                            found.push(Find {
+                                release: world.version.name().to_string(),
+                                x,
+                                z,
+                                y,
+                                facing: facing.name().to_string(),
+                                bound,
+                            });
                         }
                     }
                 }
@@ -198,12 +259,17 @@ fn main() {
             for (c, l) in counts.iter().zip(local) {
                 c.fetch_add(l, Relaxed);
             }
+            // The finds first, then the tile as done: an interruption in between only repeats the tile.
             {
                 let mut o = out.lock().unwrap();
-                for l in &found {
-                    writeln!(o, "{l}").unwrap();
+                for f in &found {
+                    writeln!(o, "{}", f.csv()).unwrap();
                 }
                 o.flush().unwrap();
+                let mut p = state.lock().unwrap();
+                for f in &found {
+                    p.add(f);
+                }
             }
             writeln!(done_log.lock().unwrap(), "{rx0}").unwrap();
             let n = finished.fetch_add(1, Relaxed) + 1;
@@ -211,17 +277,150 @@ fn main() {
             if t.elapsed().as_secs() >= 10 || n == total {
                 *t = Instant::now();
                 let secs = start.elapsed().as_secs_f64();
-                let c: Vec<u64> = counts.iter().map(|c| c.load(Relaxed)).collect();
+                let p = state.lock().unwrap();
+                let lowest = p
+                    .lowest
+                    .as_ref()
+                    .map_or(String::new(), |f| format!(", lowest y {} ({} at {}, {})", f.y, f.release, f.x, f.z));
                 eprintln!(
-                    "{n}/{total} tiles ({:.2}%), {} attempts, {} huts, {} kept; {:.0}s elapsed, ~{:.0}s left",
-                    100.0 * n as f64 / total as f64,
-                    c[0],
-                    c[1],
-                    c[2],
-                    secs,
-                    secs * (total - n) as f64 / n as f64
+                    "{:.1}% done, {} left: {} huts at y <= {target}{lowest}",
+                    100.0 * (all_tiles - tiles.len() + n as usize) as f64 / all_tiles as f64,
+                    duration(secs * (total - n) as f64 / n as f64),
+                    p.count,
                 );
             }
         },
     );
+    let c: Vec<u64> = counts.iter().map(|c| c.load(Relaxed)).collect();
+    eprintln!(
+        "done in {}: {} hut attempts, {} in swamp, {} measured",
+        duration(start.elapsed().as_secs_f64()),
+        c[0],
+        c[1],
+        c[2]
+    );
+    drop(out);
+    let finds = sort_file(&out_path);
+    let limit: usize = get("-n").map_or(20, |v| v.parse().expect("-n"));
+    summary(&finds, target, &what, &out_path, limit);
+}
+
+const HEADER: &str = "release,x,z,y,facing,size,bound";
+
+/// One hut at or below the target.
+#[derive(Clone)]
+struct Find {
+    release: String,
+    x: i32,
+    z: i32,
+    y: i32,
+    facing: String,
+    bound: i32,
+}
+
+impl Find {
+    fn size(&self) -> (i32, i32) {
+        if self.facing == "east" || self.facing == "west" {
+            (9, 7)
+        } else {
+            (7, 9)
+        }
+    }
+
+    fn csv(&self) -> String {
+        let (sx, sz) = self.size();
+        format!(
+            "{},{},{},{},{},{sx}x{sz},{}",
+            self.release, self.x, self.z, self.y, self.facing, self.bound
+        )
+    }
+
+    fn parse(line: &str) -> Option<Find> {
+        let f: Vec<&str> = line.split(',').collect();
+        let [release, x, z, y, facing, _size, bound] = f[..] else {
+            return None;
+        };
+        Some(Find {
+            release: release.to_string(),
+            x: x.parse().ok()?,
+            z: z.parse().ok()?,
+            y: y.parse().ok()?,
+            facing: facing.to_string(),
+            bound: bound.parse().ok()?,
+        })
+    }
+
+    fn key(&self) -> (i32, i64, String) {
+        (self.y, (self.x as i64).pow(2) + (self.z as i64).pow(2), self.release.clone())
+    }
+}
+
+#[derive(Default)]
+struct Progress {
+    count: u64,
+    lowest: Option<Find>,
+}
+
+impl Progress {
+    fn add(&mut self, f: &Find) {
+        self.count += 1;
+        if self.lowest.as_ref().is_none_or(|l| f.key() < l.key()) {
+            self.lowest = Some(f.clone());
+        }
+    }
+}
+
+fn duration(secs: f64) -> String {
+    let s = secs.max(0.0).round() as u64;
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m {:02}s", s / 60, s % 60),
+        _ => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
+    }
+}
+
+/// Sorts the CSV file lowest first (then nearest to 0,0) and drops repeated lines (a tile redone after an
+/// interruption). Writes a new file and renames it over the old one, so an interruption keeps one of them.
+fn sort_file(path: &str) -> Vec<Find> {
+    let text = std::fs::read_to_string(path).expect("output file");
+    let mut finds: Vec<Find> = text.lines().skip(1).filter_map(Find::parse).collect();
+    finds.sort_by_key(|f| (f.key(), f.x, f.z));
+    finds.dedup_by(|a, b| a.csv() == b.csv());
+    let mut sorted = format!("{HEADER}\n");
+    for f in &finds {
+        sorted.push_str(&f.csv());
+        sorted.push('\n');
+    }
+    let tmp = format!("{path}.sorting");
+    std::fs::write(&tmp, sorted).expect("write sorted output");
+    std::fs::rename(&tmp, path).expect("replace output");
+    finds
+}
+
+fn summary(finds: &[Find], target: i32, what: &str, path: &str, limit: usize) {
+    if finds.is_empty() {
+        println!("no huts at y <= {target} ({what})");
+        return;
+    }
+    let shown = if limit == 0 { finds.len() } else { limit.min(finds.len()) };
+    println!("{} huts at y <= {target} in {path}; lowest {shown}:", finds.len());
+    println!(
+        "{:>7} {:>9} {:>9} {:>4} {:>6} {:>5}  teleport",
+        "release", "x", "z", "y", "facing", "size"
+    );
+    for f in &finds[..shown] {
+        let (sx, sz) = f.size();
+        println!(
+            "{:>7} {:>9} {:>9} {:>4} {:>6} {:>5}  /tp @p {} {} {}",
+            f.release,
+            f.x,
+            f.z,
+            f.y,
+            f.facing,
+            format!("{sx}x{sz}"),
+            f.x + sx / 2,
+            f.y + 2,
+            f.z + sz / 2
+        );
+    }
 }

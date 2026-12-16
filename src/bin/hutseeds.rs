@@ -1,4 +1,4 @@
-//! Searches many seeds for low swamp huts (1.13–1.17), using the same model as `hutfinder`.
+//! Searches many seeds for low swamp huts (1.13–1.17), using the same model as `hutworld`.
 //!
 //! The hut attempt's position and facing and every cave and canyon depend only on the low 48 bits of
 //! the seed (the structure seed), so the search runs in two stages:
@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
 const USAGE: &str = "\
-usage: hutsearch --mc <version> [options]
+usage: hutseeds --mc <version> [options]
 
 Searches structure seeds for swamp huts at or below a target y (Java 1.13.2 to 1.17.1).
 

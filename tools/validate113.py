@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check `hutfinder --mc <version>` (1.13.2+) against a real server of that version.
+"""Check `hutworld` finds (1.13.2+) against a real server of that version.
 
 Force-loads each hut's chunk (which generates it fully, neighbours included), saves, then reads the
 swamp hut start from the region files and compares size and HPos. Also compares the chunk's
@@ -9,7 +9,9 @@ columns differ; carving bugs show up as large, clustered differences).
 1.13.2 has no /forceload: each hut gets the world spawn and a restart, so the spawn area generates
 around it (as tools/validate.py does for 1.12.2).
 
-usage: validate113.py --mc <version> <server jar> <workdir> <seed> <hutfinder csv> [--reuse]
+usage: validate113.py --mc <version> <server jar> <workdir> <seed> <csv> [--reuse]
+       <csv>: hutworld output (release,x,z,y,facing,size,...; only rows of this release are checked), or
+       any CSV with x,z,y,size_x,size_z columns
        (runs $JAVA17 from `nix develop`, or java 8 on PATH for 1.13.2)
 """
 import csv, os, shutil, socket, subprocess, sys, time
@@ -85,6 +87,10 @@ def main():
     del argv[i:i + 2]
     jar, wd, seed, csvpath = os.path.abspath(argv[0]), argv[1], argv[2], argv[3]
     huts = list(csv.DictReader(open(csvpath)))
+    if huts and 'size' in huts[0]:  # hutworld output
+        huts = [h for h in huts if h.get('release') == version]
+        for h in huts:
+            h['size_x'], h['size_z'] = h['size'].split('x')
     if not ('--reuse' in sys.argv and os.path.exists(os.path.join(wd, 'world'))):
         shutil.rmtree(wd, ignore_errors=True)
         os.makedirs(wd)

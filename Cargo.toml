@@ -6,16 +6,16 @@ description = "low-y-witch-hut-pre-118: low witch hut finders for Minecraft Java
 license = "MIT"
 
 [[bin]]
-name = "hutfinder"
-path = "src/bin/hutfinder.rs"
+name = "hut1122"
+path = "src/bin/hut1122.rs"
 
 [[bin]]
 name = "hutworld"
 path = "src/bin/hutworld.rs"
 
 [[bin]]
-name = "hutsearch"
-path = "src/bin/hutsearch.rs"
+name = "hutseeds"
+path = "src/bin/hutseeds.rs"
 
 [[bin]]
 name = "terrain-dump"
