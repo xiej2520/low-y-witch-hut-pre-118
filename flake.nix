@@ -1,7 +1,7 @@
 {
   description = "low-y-witch-hut-pre-118: low witch hut finders for Minecraft Java 1.12.2 and 1.13.2 to 1.17.1";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.nixpkgs.url = "https://channels.nixos.org/nixos-26.11/nixexprs.tar.zst";
 
   outputs = { self, nixpkgs }:
     let
