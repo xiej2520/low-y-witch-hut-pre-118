@@ -188,6 +188,25 @@ Credits for 1.18+:
 - [team109/ultra_low_swamp_hut](https://github.com/team109/ultra_low_swamp_hut): first catalogued
   most of those huts.
 
+## Quads from mixing 1.12 and 1.13 chunks
+
+1.12.2 and 1.13+ put each region's hut attempt in different chunks. A world started in 1.12 and
+continued in 1.13 or later can have both huts of a region, so two 1.12 huts and two 1.13 huts can
+share one AFK spot. `just quads <seed> [radius] [limit]` lists every spot where 4 or more huts fit
+inside a circle of radius `limit` (default 128) around the AFK spot, measured horizontally over
+every block of the huts:
+
+```
+$ just quads -2215179550708638457 300000
+dist   196425 |   187533   -58428 | r 103 1.12 y67 y64 1.13 y63 y63
+dist   246926 |   105660   223178 | r 109 1.12 y64 y64 1.13 y69 y64
+```
+
+`dist` is the AFK spot's distance from 0,0 and `r` the radius needed. A 1.12 hut above y64 loses
+spawning layers until 1.17 (see above). The hut lists go to `out/quads/` and are reused for other
+limits; a radius of 4,200,000 takes about 30 minutes (294 quads on the seed above, none with 5 or
+more huts).
+
 ## Accuracy and validation
 
 - Hut positions, biome checks and facing: cubiomes plus the game's structure RNG.

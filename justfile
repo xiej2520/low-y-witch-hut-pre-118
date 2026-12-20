@@ -21,6 +21,11 @@ validate version seed csv *flags: build
 world version seed *flags: build
     mkdir -p out/world && nice -n 19 ./target/release/hutworld {{seed}} --mc {{version}} --out out/world/{{seed}}-{{version}}.csv {{flags}}
 
+# 1.12 + 1.13 quads: spots with 4+ huts within <limit> blocks if the world mixes 1.12 and 1.13 chunks.
+# just quads <seed> [radius=1000000] [limit=128]; about 30 min for radius 4200000 on 16 CPUs.
+quads seed radius="1000000" limit="128": build
+    just/quads.sh {{seed}} {{radius}} {{limit}}
+
 # How common are low huts per world: random structure seeds, then the odds table from all runs so far.
 # CPU: about 2.3 billion hut attempts (0.17 worlds of cave layouts) an hour on 16 threads; --gpu (after
 # just gpu-build) about 5x that with an RX 7800 XT. just stats 1.16.5 1000000;  just stats --gpu 1.16.5 5000000

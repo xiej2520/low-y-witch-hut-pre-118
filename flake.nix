@@ -36,9 +36,10 @@
 
       devShells = forEachSupportedSystem (pkgs: {
         default = pkgs.mkShell {
-          # jdk8 + python3 are for tools/validate.py and tools/java-harness (a real 1.12.2 server needs Java 8).
+          # jdk8 + python3 are for tools/validate.py and tools/java-harness (a real 1.12.2 server needs Java 8);
+          # numpy for tools/quads.py.
           # 1.13+ servers and harnesses run on Java 17 ($JAVA17; 1.17 needs 16+, older releases run on it too).
-          packages = with (rust pkgs); [ cargo rustc rustfmt clippy ] ++ (with pkgs; [ jdk8_headless python3 just ]);
+          packages = with (rust pkgs); [ cargo rustc rustfmt clippy ] ++ (with pkgs; [ jdk8_headless (python3.withPackages (ps: [ ps.numpy ])) just ]);
           JAVA17 = "${pkgs.jdk17_headless}/bin/java";
           JAVAC17 = "${pkgs.jdk17_headless}/bin/javac";
         };
