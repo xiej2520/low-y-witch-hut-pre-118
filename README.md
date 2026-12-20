@@ -19,6 +19,16 @@ at other heights anyway. (Full structure bounding box isn't equal to child bound
 will spawn witches. 1.17 no longer saves the structure bounding box, only children, and 1.12 witch
 huts will work starting in 1.17.
 
+---
+
+Alternate wacko plan:
+
+If a 1.12 witch hut gets suppressed before finishing population, it doesn't write its HPos (HPos stays -1),
+but it does save to Temple.dat. Then updating directly to 1.18 will place the hut.
+So in 1.12, if population of the northwest chunk is update suppressed, and the witch hut chunk
+is made invisible, then all blocks under the witch hut are removed (including bedrock), updating
+to 1.18 should remove all the blocks under y0 and place the hut at y-64.
+
 ## Running
 
 Requires C and Rust compilers, or nix
