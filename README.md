@@ -1,17 +1,83 @@
-# low-y-pre118
+# low-y-witch-hut-pre-118
 
-completely vibecoded
+Low-y witch hut finders for Minecraft Java 1.13.2, 1.14.4, 1.15.2, 1.16.5, and 1.17.1.
 
-Low-y witch hut finders for Minecraft Java 1.13 to 1.17
+***completely vibecoded, written by AI***
 
 The minimum height a witch hut can generate at in 1.13-1.17 is y11, if they are placed on a ravine
 cutting down that far. Cave and ravine carvers fill everything <= y10 with lava, which counts as
 ground for the witch hut, so they cannot generate lower.
 
-From [kyoubitt](https://github.com/kyoubitt/low-y-witch-huts):
+From [xvyz1, kyoubitt](https://github.com/kyoubitt/low-y-witch-huts):
 
 In 1.18+, witch huts can generate at sinkholes, placing witch huts at minimum y-54. Mineshafts can
-further cut more lava, placing witch huts at y-59.
+carve air under the floor, which can bring witch huts down to y-59 (1.21.4).
+
+1.12 witch huts cannot generate below y64 `max(ground, 64)`, and their bounding boxes are broken
+at other heights anyway. (Full structure bounding box isn't equal to child bounding box)
+1.13 fixes the generation of witch huts so the structure bounding box moves, and higher witch huts
+will spawn witches. 1.17 no longer saves the structure bounding box, only children, and 1.12 witch
+huts will work starting in 1.17.
+
+## Running
+
+Requires C and Rust compilers, or nix
+
+```sh
+nix develop
+cargo build --release
+
+# search a whole seed on version 1.13.2, 1.14.4, 1.15.2, 1.16.5, and 1.17.1 simultaneously (~20 minutes on 7950X3D)
+./target/release/hutworld <seed> -y 20
+# search 1.17.1 only
+./target/release/hutworld <seed> --mc 1.17.1 -y 20
+# search within +- 20000 blocks around 0, 0 for huts <= y40
+./target/release/hutworld <seed> --mc 1.17.1 -r 20000 -y 40
+
+# search many seeds
+./target/release/hutseeds --mc <version> [-r radius] [-y max_y] [--start n] [--count n]
+
+```
+
+## Spawn Rates
+
+Witch hut spawning box is 7 blocks tall (base y to y+6), can fit 3 spawning layers.
+
+1.12 spawn rates is random up to highest subchunk with opaque block, witch huts will be ~1/80.
+- y80
+
+1.13-1.17: proportional to 1/y (1.14+ includes transparent blocks). y + 12 for roofed farm.
+Witch hut bottom is at y63/y64 normally. y64 has spawning layers at y64 y67 y70, with highest block:
+- Roof at y73 for normal farm,
+- y71 portal for eol portal
+- y70 for eol vindicator, nothing above top floor.
+
+1.18+: bottom y-64
+- y + 76 for roofed farm.
+
+### Layouts (1.0 = y64 hut in the same version)
+ESTIMATED FROM HEIGHTS
+
+**1.13–1.17:**
+
+| Layout                                  | Value                  |
+| --------------------------------------- | ---------------------- |
+| single / double / triple / quad at y64  | 1.0 / 2.0 / 3.0 / 4.0  |
+| y64 eol portal / eol vindicator         | 1.03 / 1.04            |
+| y11 / y12 / y14 / y16                   | 3.3 / 3.2 / 2.9 / 2.7  |
+| y11 eol portal / eol vindicator         | 3.6 / 3.8              |
+| y11 + y64                               | 4.3                    |
+| y40 + y64 + y64                         | 3.5                    |
+
+**1.18+:**
+
+| Layout                                  | Value                  |
+| --------------------------------------- | ---------------------- |
+| single / double / triple / quad at y64  | 1.0 / 2.0 / 3.0 / 4.0  |
+| y-59 / eol portal / eol vindicator      | 8.2 / 9.3 / 10.0       |
+| y-54 / y-53 / y-52                      | 6.4 / 6.1 / 5.8        |
+| y-54 eol portal / eol vindicator        | 7.0 / 7.4              |
+| y12                                     | 1.6                    |
 
 ## Credits
 
