@@ -30,7 +30,7 @@ answers (what the game does), checked against real servers, not estimates. 1.18+
 | `tools/java-harness*`, `tools/harnessdiff.py` | decompiled game classes per release, for exact diffs against the Rust model |
 | `tools/remap`, `tools/gen_biomes117.py`, `tools/data` | Mojang-name remapping for harness jars; biome table generation |
 | `tools/columns.py` | debug: real column tops from a world's region files |
-| `tools/gpu` | HIP version of the bound; unused (the GPU drives the user's display: don't run GPU compute without asking) |
+| `tools/gpu` | `stagea.hip`: hutseeds stage A on the GPU (`just gpu-build`, `gpu-check`, `stats --gpu`). Ask before running GPU compute: the GPU may drive a display |
 | `vendor/cubiomes` | xpple/cubiomes copy (see THIRD-PARTY-NOTICES.md) |
 | `validate-work/` | gitignored server jars (`server-<v>.jar`), `mojmap-<v>.jar`, harness builds, test worlds |
 | `out/` | gitignored output of the just recipes: `world/` (just world), `stats/` (just stats), `gpu-check/` |
@@ -47,8 +47,8 @@ nix build                        # packaged binaries (nix run: hutworld)
 ```
 
 Server jars come from Mojang's version manifest (check the SHA-1); 1.12.2 is `validate-work/server.jar`
-(sha1 `886945bfb2b978778c3a0288fd7fab09d315b25f`). Game sources to read: `/workspace/reference/` (feather 1.12.2 and
-1.13.2, mojmap 1.15.2, 1.16.5, 1.17.1).
+(sha1 `886945bfb2b978778c3a0288fd7fab09d315b25f`). Game sources: decompile the server jars (feather names for 1.12.2 and
+1.13.2, Mojang mappings for 1.14.4 to 1.17.1); they are not part of this repository.
 
 ## Rules
 
